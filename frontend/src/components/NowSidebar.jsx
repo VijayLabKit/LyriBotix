@@ -1,18 +1,16 @@
-import { Heart, UserRound } from "lucide-react";
+import { Heart } from "lucide-react";
 import { usePlayer } from "../hooks/usePlayer";
 import { useApp } from "../hooks/useApp";
 import AlbumArt from "./AlbumArt";
-import LyricsPanel from "./LyricsPanel";
 
 export default function NowSidebar() {
   const { currentSong } = usePlayer();
-  const { navigate, isLiked, toggleLike, getArtistProfile } = useApp();
+  const { navigate, isLiked, toggleLike } = useApp();
 
   if (!currentSong) return null;
 
   const liked = isLiked(currentSong);
   const artistName = currentSong.artist || "Unknown Artist";
-  const profile = getArtistProfile(artistName);
   const openArtist = () => navigate("artist", { artist: artistName });
 
   return (
@@ -49,25 +47,6 @@ export default function NowSidebar() {
           {artistName}
         </button>
       </div>
-
-      <section className="now-sidebar-section" aria-label="Lyrics">
-        <div className="now-sidebar-section-head">
-          <h3>Lyrics</h3>
-        </div>
-        <LyricsPanel song={currentSong} className="lyrics-panel-sidebar" />
-      </section>
-
-      <section className="now-sidebar-section" aria-label="About the artist">
-        <div className="now-sidebar-section-head">
-          <h3>About the artist</h3>
-        </div>
-        <p className="now-sidebar-about">
-          {profile.about || `${artistName} hasn't added a bio yet.`}
-        </p>
-        <button className="btn btn-secondary now-sidebar-artist-btn" onClick={openArtist}>
-          <UserRound size={16} /> View artist
-        </button>
-      </section>
     </aside>
   );
 }
