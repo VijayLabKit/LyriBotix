@@ -23,6 +23,7 @@ class UserPublic(BaseModel):
     email: EmailStr
     phone: Optional[str] = None
     avatar_url: Optional[str] = None
+    is_admin: bool = False
     created_at: datetime
 
 
@@ -37,6 +38,38 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserPublic
+
+
+# ─── Admin ───────────────────────────────────────────────────────────────────
+
+class AdminOverview(BaseModel):
+    total_users: int = 0
+    admin_users: int = 0
+    new_users_7d: int = 0
+    total_playlists: int = 0
+    total_liked_songs: int = 0
+    total_chat_messages: int = 0
+    total_interactions: int = 0
+    total_mood_sessions: int = 0
+
+
+class AdminUserOut(BaseModel):
+    id: str
+    name: str
+    email: EmailStr
+    phone: Optional[str] = None
+    is_admin: bool = False
+    created_at: datetime
+    playlists_count: int = 0
+    liked_songs_count: int = 0
+    chat_messages_count: int = 0
+
+
+class AdminUsersResponse(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    users: List[AdminUserOut] = []
 
 
 # ─── Chat ────────────────────────────────────────────────────────────────────

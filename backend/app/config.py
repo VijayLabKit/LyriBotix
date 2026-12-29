@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRE_MINUTES: int = 10080
 
+    # Comma-separated emails that get admin access automatically.
+    ADMIN_EMAILS: str = "lyribotix.team@gmail.com"
+
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-flash-latest"
     GEMINI_TIMEOUT: int = 15

@@ -1,4 +1,4 @@
-import { Home, Search, Library, MessageCircle, LogOut, Brain, BarChart2, ListMusic } from "lucide-react";
+import { Home, Search, Library, MessageCircle, LogOut, Brain, BarChart2, ListMusic, Shield } from "lucide-react";
 import { useApp } from "../hooks/useApp";
 import { LyriBotixLogo } from "./LyriBotixLogo";
 import UserAvatar from "./UserAvatar";
@@ -15,6 +15,9 @@ const NAV = [
 
 export default function Sidebar() {
   const { activePage, navigate, logout, confirm, setProfileOpen, currentUser } = useApp();
+  const navItems = currentUser?.is_admin
+    ? [...NAV, { id: "admin", label: "Admin", icon: Shield }]
+    : NAV;
 
   const handleLogout = async () => {
     const ok = await confirm({
@@ -33,7 +36,7 @@ export default function Sidebar() {
       </div>
 
       <nav className="sidebar-nav">
-        {NAV.map((item) => {
+        {navItems.map((item) => {
           const Icon = item.icon;
           const active =
             activePage === item.id ||

@@ -308,3 +308,12 @@ export async function getMoodCorrelations(mood = null) {
 export async function getPreferenceProfile() {
   return apiRequest("/ml/preference-profile");
 }
+
+// ── Admin ─────────────────────────────────────────────────────────────────────
+export async function getAdminOverview() {
+  return apiRequest("/admin/overview");
+}
+
+export async function getAdminUsers(limit = 50, offset = 0) {
+  return apiRequest(`/admin/users?limit=${limit}&offset=${offset}`);
+}

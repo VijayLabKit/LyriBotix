@@ -11,7 +11,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
 
 from app.database import get_db
-from app.services.auth_service import decode_access_token
+from app.services.auth_service import decode_access_token, is_admin_email
 
 logger = logging.getLogger("lyribotix.auth")
 security = HTTPBearer()
@@ -54,3 +54,16 @@ async def get_current_user(
         )
 
     return user
+
+
+async def get_admin_user(current_user=Depends(get_current_user)):
+    """Allow access only to admin accounts."""
+    if not (
+        current_user.get("is_admin")
+        or is_admin_email(current_user.get("email"))
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required.",
+        )
+    return current_user

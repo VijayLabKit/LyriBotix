@@ -28,9 +28,10 @@ import MusicDnaScreen from "./screens/MusicDnaScreen";
 import AnalyticsScreen from "./screens/AnalyticsScreen";
 import ArtistScreen from "./screens/ArtistScreen";
 import ProfileScreen from "./screens/ProfileScreen";
+import AdminScreen from "./screens/AdminScreen";
 
 function ActiveScreen() {
-  const { activePage, selectedPlaylistId, profileOpen } = useApp();
+  const { activePage, selectedPlaylistId, profileOpen, currentUser } = useApp();
 
   if (profileOpen) return <ProfileScreen />;
 
@@ -45,6 +46,7 @@ function ActiveScreen() {
     case "dna": return <MusicDnaScreen />;
     case "analytics": return <AnalyticsScreen />;
     case "artist": return <ArtistScreen />;
+    case "admin": return currentUser?.is_admin ? <AdminScreen /> : <HomeScreen />;
     default: return <HomeScreen />;
   }
 }

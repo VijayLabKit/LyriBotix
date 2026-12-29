@@ -20,7 +20,12 @@ from app.schemas.schemas import (
     UpdateProfileRequest,
     UserPublic,
 )
-from app.services.auth_service import create_access_token, hash_password, verify_password
+from app.services.auth_service import (
+    create_access_token,
+    hash_password,
+    is_admin_email,
+    verify_password,
+)
 from app.middleware.rate_limiter import rate_limit
 from app.utils.helpers import new_id
 
@@ -38,6 +43,7 @@ def _public_user(user: dict) -> UserPublic:
         email=user.get("email", ""),
         phone=user.get("phone"),
         avatar_url=user.get("avatar_url"),
+        is_admin=bool(user.get("is_admin") or is_admin_email(user.get("email"))),
         created_at=user["created_at"],
     )
 
@@ -57,6 +63,7 @@ async def signup(
         "hashed_password": hash_password(payload.password),
         "phone":           None,
         "avatar_url":      None,
+        "is_admin":        is_admin_email(payload.email),
         "created_at":      datetime.now(timezone.utc),
     }
     try:
@@ -95,6 +102,11 @@ async def login(
             detail="Invalid email or password.",
         )
 
+    # Promote configured admin emails on login (also covers older accounts).
+    if is_admin_email(user.get("email")) and not user.get("is_admin"):
+        await db.users.update_one({ "_id": user["_id"] }, { "$set": { "is_admin": True } })
+        user["is_admin"] = True
+
     token = create_access_token(str(user["_id"]))
     logger.info("User logged in: %s", user["email"])
     return TokenResponse(
@@ -127,7 +139,10 @@ async def update_me(
         patch["name"] = name
 
     if payload.email is not None:
-        patch["email"] = str(payload.email).strip().lower()
+        new_email = str(payload.email).strip().lower()
+        patch["email"] = new_email
+        if is_admin_email(new_email):
+            patch["is_admin"] = True
 
     if payload.phone is not None:
         patch["phone"] = payload.phone.strip() or None

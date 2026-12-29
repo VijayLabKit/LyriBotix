@@ -18,6 +18,17 @@ def verify_password(password: str, hashed_password: str) -> bool:
     return pwd_context.verify(password, hashed_password)
 
 
+def is_admin_email(email: str | None) -> bool:
+    if not email:
+        return False
+    admins = {
+        item.strip().lower()
+        for item in settings.ADMIN_EMAILS.split(",")
+        if item.strip()
+    }
+    return email.strip().lower() in admins
+
+
 def create_access_token(user_id: str) -> str:
     expire = datetime.now(timezone.utc) + timedelta(minutes=settings.JWT_EXPIRE_MINUTES)
     payload = {

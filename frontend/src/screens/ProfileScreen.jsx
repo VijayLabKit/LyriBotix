@@ -12,6 +12,7 @@ import {
   Mail,
   Pencil,
   Phone,
+  ShieldCheck,
   User,
   X,
 } from "lucide-react";
@@ -205,6 +206,14 @@ export default function ProfileScreen() {
               </span>
               <ChevronRight size={18} color="var(--text-secondary)" />
             </button>
+            {currentUser?.is_admin && (
+              <button className="profile-link admin-link" onClick={() => go("admin")}>
+                <span className="profile-link-label">
+                  <ShieldCheck size={18} color="var(--accent)" /> Admin Panel
+                </span>
+                <ChevronRight size={18} color="var(--text-secondary)" />
+              </button>
+            )}
           </div>
         </div>
 
