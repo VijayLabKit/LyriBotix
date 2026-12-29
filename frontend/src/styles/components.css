@@ -1,0 +1,847 @@
+/* ── Buttons & Inputs ───────────────────────────────────────────────────── */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--r);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.btn-accent {
+  background: var(--accent);
+  color: var(--text-primary);
+}
+
+.btn-secondary {
+  background: var(--input);
+  color: var(--text-primary);
+}
+
+.btn-ghost {
+  color: var(--text-secondary);
+}
+
+.btn-block {
+  width: 100%;
+}
+
+.btn-icon {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r);
+  color: var(--text-secondary);
+}
+
+.btn-icon:hover {
+  color: var(--text-primary);
+  background: var(--input);
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ── Sidebar extras ─────────────────────────────────────────────────────── */
+
+.sidebar-logo {
+  padding: 0 8px;
+}
+
+.sidebar-empty {
+  text-transform: none;
+}
+
+.sidebar-profile {
+  flex: 1;
+}
+
+/* ── Add to Playlist sheet ──────────────────────────────────────────────── */
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sheet-title {
+  margin-bottom: 0;
+}
+
+.sheet-track {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.sheet-track-info {
+  min-width: 0;
+}
+
+.sheet-create-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.sheet-create-form .input-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.sheet-item-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.input-field {
+  width: 100%;
+  background: var(--input);
+  border-radius: var(--r);
+  min-height: 44px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+
+.input-pill {
+  border-radius: var(--r-round);
+}
+
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.search-row .input-pill {
+  flex: 1;
+  min-width: 0;
+  padding-left: 40px;
+}
+
+.search-with-icon {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.search-with-icon > svg {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+
+.search-with-icon input {
+  width: 100%;
+  padding-left: 40px;
+}
+
+/* ── Section Headers & Tabs ─────────────────────────────────────────────── */
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 24px 0 16px;
+}
+
+.section-head:first-child {
+  margin-top: 8px;
+}
+
+.link-action {
+  min-height: 44px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 0 4px;
+}
+
+.tab-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+  margin: 0 -24px;
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
+.tab-chip {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--r);
+  background: var(--input);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.tab-chip.active {
+  background: var(--accent);
+  color: var(--text-primary);
+}
+
+/* ── Cover Art ──────────────────────────────────────────────────────────── */
+
+.cover-img,
+.cover-fallback {
+  flex-shrink: 0;
+  object-fit: cover;
+  background: var(--input);
+  border-radius: var(--r);
+}
+
+.cover-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+}
+
+/* ── Track Lists & Cards ────────────────────────────────────────────────── */
+
+.track-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.track-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 0;
+  text-align: left;
+  border-radius: var(--r);
+}
+
+.track-row + .track-row {
+  border-top: 1px solid #2b373e;
+}
+
+.track-row.active .row-title {
+  color: var(--accent);
+}
+
+.track-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.track-row-main .row-title,
+.track-row-main .sub-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.track-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.track-index {
+  width: 20px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+/* Artist + mood badge share the subtitle line so long titles keep their room. */
+.track-row-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.track-row-sub .sub-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.track-row-sub .mood-badge {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  gap: 4px;
+  font-size: 10px;
+}
+
+.track-row-sub .mood-badge-dot {
+  width: 4px;
+  height: 4px;
+}
+
+.compact-scroll,
+.cover-scroll {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  margin: 0 -24px;
+  padding: 0 24px 8px;
+}
+
+.compact-card {
+  flex: 0 0 auto;
+  width: 224px;
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  background: var(--surface);
+  border-radius: var(--r);
+  text-align: left;
+}
+
+.compact-card-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.compact-card-info .row-title,
+.compact-card-info .sub-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cover-card {
+  flex: 0 0 auto;
+  width: 112px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+
+.cover-card .cover-img,
+.cover-card .cover-fallback {
+  width: 112px;
+  height: 112px;
+}
+
+.cover-card .row-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Category Tiles ─────────────────────────────────────────────────────── */
+
+.category-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(2, 96px);
+  grid-auto-columns: 96px;
+  gap: 8px;
+  overflow-x: auto;
+  margin: 0 -24px;
+  padding: 0 24px 8px;
+}
+
+.category-tile {
+  width: 96px;
+  height: 96px;
+  border-radius: var(--r);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  text-align: left;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.category-tile.selected {
+  outline: 2px solid var(--text-primary);
+  outline-offset: -2px;
+}
+
+.category-tile .tile-icon {
+  font-size: 20px;
+  line-height: 1;
+}
+
+/* ── Playlist Rows ──────────────────────────────────────────────────────── */
+
+.playlist-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 0;
+  text-align: left;
+}
+
+.playlist-row + .playlist-row {
+  border-top: 1px solid #2b373e;
+}
+
+.playlist-cover {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--r-round);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.playlist-row-main {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+
+.playlist-row-main .row-title,
+.playlist-row-main .sub-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Playlists Section ──────────────────────────────────────────────────── */
+
+.playlists-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.playlist-card {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px;
+  background: var(--surface);
+  border-radius: var(--r);
+}
+
+.playlist-card-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  text-align: left;
+  border-radius: var(--r);
+}
+
+.playlist-card-btn:hover .row-title {
+  color: var(--accent);
+}
+
+.playlist-card-art {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+  border-radius: var(--r);
+  background: var(--input);
+  color: var(--text-primary);
+  overflow: hidden;
+}
+
+.playlist-card-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.playlist-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.playlist-card-main .row-title,
+.playlist-card-main .sub-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.playlist-card-menu {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+/* ── Edit Playlist Dialog ───────────────────────────────────────────────── */
+
+.edit-playlist-dialog {
+  max-width: 440px;
+}
+
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.dialog-head .modal-title {
+  margin-bottom: 0;
+}
+
+.form-optional {
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.textarea-field {
+  min-height: 96px;
+  padding: 12px 16px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+/* ── Mood Badge / Chips ─────────────────────────────────────────────────── */
+
+.mood-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: var(--r);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.mood-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-round);
+  background: #ffffff;
+}
+
+/* ── Flat Panels, Skeletons, Empty & Error States ───────────────────────── */
+
+.panel {
+  background: var(--surface);
+  border-radius: var(--r);
+  padding: 16px;
+}
+
+.skeleton {
+  background: var(--surface);
+  border-radius: var(--r);
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+.skeleton-row {
+  height: 64px;
+  margin-bottom: 8px;
+}
+
+.skeleton-tile {
+  width: 96px;
+  height: 96px;
+  flex-shrink: 0;
+}
+
+.empty-state,
+.error-state {
+  background: var(--surface);
+  border-radius: var(--r);
+  padding: 32px 24px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.error-state {
+  color: #f0a4a4;
+}
+
+/* ── Error Boundary Fallback ────────────────────────────────────────────── */
+
+.error-screen {
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 24px;
+  text-align: center;
+}
+
+.error-detail {
+  max-width: 480px;
+  max-height: 160px;
+  overflow: auto;
+  background: var(--input);
+  color: #f0a4a4;
+  padding: 12px;
+  border-radius: var(--r);
+  font-size: 11px;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ── Menus, Toasts, Dialogs & Sheets ────────────────────────────────────── */
+
+.menu-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.popover-menu {
+  position: absolute;
+  right: 0;
+  top: 44px;
+  min-width: 180px;
+  background: var(--input);
+  border: 1px solid #39474f;
+  border-radius: var(--r);
+  padding: 4px;
+  z-index: 70;
+}
+
+.popover-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--r);
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.popover-menu button:hover {
+  background: var(--surface);
+}
+
+.popover-menu button.danger {
+  color: #f0a4a4;
+}
+
+.toast-stack {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--bottom-nav-h) + var(--mini-player-h) + var(--safe-bottom) + 16px);
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.toast {
+  background: var(--input);
+  border: 1px solid #39474f;
+  border-radius: var(--r);
+  padding: 12px 16px;
+  font-size: 13px;
+  color: var(--text-primary);
+  pointer-events: auto;
+}
+
+.toast.error {
+  border-color: #a82b47;
+}
+
+.toast.success {
+  border-color: var(--accent);
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 14, 17, 0.72);
+  z-index: 110;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.modal-card,
+.bottom-sheet {
+  width: 100%;
+  max-width: 400px;
+  max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid #39474f;
+  border-radius: var(--r);
+  padding: 24px;
+}
+
+@media (max-width: 480px) {
+  .modal-card {
+    padding: 20px 16px;
+  }
+
+  .modal-actions {
+    flex-wrap: wrap;
+  }
+
+  .modal-actions .btn {
+    flex: 1 1 120px;
+  }
+
+  .bottom-sheet {
+    padding: 20px 16px calc(20px + var(--safe-bottom));
+    max-height: 80dvh;
+  }
+
+  .popover-menu {
+    min-width: 168px;
+    max-width: calc(100vw - 32px);
+  }
+}
+
+.bottom-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-width: none;
+  border-radius: var(--r-panel) var(--r-panel) 0 0;
+  padding: 24px 24px calc(24px + var(--safe-bottom));
+  max-height: 70dvh;
+  overflow-y: auto;
+}
+
+
+
+.modal-title {
+  font-size: 18px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.modal-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 24px;
+}
+
+.sheet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.sheet-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  background: var(--input);
+  border-radius: var(--r);
+  text-align: left;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+@media (min-width: 768px) {
+  .tab-row {
+    margin: 0;
+    padding: 0 0 8px;
+  }
+
+  .compact-scroll,
+  .cover-scroll,
+  .category-grid {
+    margin: 0;
+    padding: 0 0 8px;
+  }
+
+  .playlists-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .toast-stack {
+    bottom: calc(var(--desktop-player-h) + 16px);
+  }
+
+  /* Desktop keeps the sheet compact and lifted off the screen edge. */
+  .bottom-sheet {
+    left: 50%;
+    right: auto;
+    bottom: 24px;
+    transform: translateX(-50%);
+    width: min(520px, calc(100vw - 48px));
+    border-radius: var(--r-panel);
+    padding: 24px;
+    max-height: 70dvh;
+  }
+}
+
+@media (min-width: 1280px) {
+  .playlists-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+}

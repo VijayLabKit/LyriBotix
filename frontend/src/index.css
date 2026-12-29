@@ -1,0 +1,285 @@
+/*
+ * LyriBotix — Flat Design System
+ * Solid surfaces, Inter typography, 8px spacing grid.
+ */
+
+:root {
+  --bg: #1C252B;
+  --surface: #232F36;
+  --input: #263238;
+  --accent: #7B71EE;
+  --volume: #E5AC6F;
+  --text-primary: #FFFFFF;
+  --text-secondary: #8A979F;
+
+  --cat-1: #9B1FE0;
+  --cat-2: #FFC043;
+  --cat-3: #008ED8;
+  --cat-4: #A82B47;
+  --cat-5: #05898A;
+  --cat-6: #DF653D;
+
+  --r: 4px;
+  --r-panel: 16px;
+  --r-round: 9999px;
+
+  --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-wordmark: "Syne", "Inter", sans-serif;
+
+  --space-1: 8px;
+  --space-2: 16px;
+  --space-3: 24px;
+  --space-4: 32px;
+
+  --sidebar-w: 216px;
+  --rail-w: 72px;
+  --bottom-nav-h: 64px;
+  --mini-player-h: 64px;
+  --desktop-player-h: 80px;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: env(safe-area-inset-top, 0px);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text-primary);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow: hidden;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  padding: 0;
+  min-height: 44px;
+}
+
+input {
+  background: var(--input);
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  padding: 0 16px;
+  min-height: 44px;
+  outline: none;
+  color: var(--text-primary);
+}
+
+input::placeholder {
+  color: var(--text-secondary);
+}
+
+input:focus-visible,
+button:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+/* Typography scale */
+.section-title {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.row-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.sub-title {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.wordmark {
+  font-family: var(--font-wordmark);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--text-primary);
+}
+
+/* LyriBotix logo lockup */
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  user-select: none;
+}
+
+.logo.clickable {
+  cursor: pointer;
+}
+
+.logo-mark {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-round);
+  background: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.logo-mark.lg {
+  width: 48px;
+  height: 48px;
+}
+
+.logo-mark.sm {
+  width: 32px;
+  height: 32px;
+}
+
+.logo-text {
+  line-height: 1.1;
+}
+
+.logo-text.lg {
+  font-size: 24px;
+}
+
+.logo-text.md {
+  font-size: 17px;
+}
+
+.logo-text.sm {
+  font-size: 15px;
+}
+
+.logo-sub {
+  margin-top: 2px;
+  font-size: 10px;
+}
+
+/* Scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #39474f transparent;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #39474f;
+  border-radius: var(--r-round);
+}
+
+/* Flat range inputs */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-height: 24px;
+  height: 4px;
+  padding: 0;
+  border-radius: var(--r-round);
+  background: #39474f;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text-primary);
+  border: none;
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text-primary);
+  border: none;
+}
+
+input[type="range"].accent-range::-webkit-slider-thumb {
+  background: var(--accent);
+}
+
+input[type="range"].accent-range::-moz-range-thumb {
+  background: var(--accent);
+}
+
+input[type="range"].volume-range {
+  background: #39474f;
+}
+
+input[type="range"].volume-range::-webkit-slider-thumb {
+  background: var(--volume);
+}
+
+input[type="range"].volume-range::-moz-range-thumb {
+  background: var(--volume);
+}
+
+/* Truncation helpers */
+.truncate {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Visually hidden */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

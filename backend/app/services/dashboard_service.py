@@ -1,0 +1,202 @@
+"""
+LyriBotix – Dashboard Service
+
+Reads analytics data from MongoDB to power the /dashboard/* endpoints.
+All collection reads use `mood_history` (consistent with chat.py writer).
+"""
+
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+
+from app import database
+
+
+def _get_db():
+    return database.db
+
+
+def _compute_streak(dates: set) -> int:
+    """Count consecutive days of activity ending today or yesterday."""
+    if not dates:
+        return 0
+    today = datetime.now(timezone.utc).date()
+    cursor = today if today in dates else today - timedelta(days=1)
+    if cursor not in dates:
+        return 0
+    streak = 0
+    while cursor in dates:
+        streak += 1
+        cursor -= timedelta(days=1)
+    return streak
+
+
+def _collect_activity_dates(docs: list, field: str = "timestamp") -> set:
+    dates = set()
+    for doc in docs:
+        ts = doc.get(field)
+        if isinstance(ts, str):
+            try:
+                ts = datetime.fromisoformat(ts)
+            except ValueError:
+                continue
+        if isinstance(ts, datetime):
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+            dates.add(ts.astimezone(timezone.utc).date())
+    return dates
+
+
+async def get_dashboard_stats(user_id: str):
+    db = _get_db()
+    if db is None:
+        return {}
+
+    total_chats = await db.chat_history.count_documents({"user_id": user_id, "role": "user"})
+    playlists_count = await db.playlists.count_documents({"user_id": user_id})
+
+    recommendation_logs = await db.recommendation_logs.find({"user_id": user_id}).to_list(length=500)
+    songs_recommended = sum(len(r.get("recommended_songs", [])) for r in recommendation_logs)
+
+    interactions = await db.user_interactions.find({"user_id": user_id}).to_list(length=1000)
+    extended = await db.user_interactions_extended.find({"user_id": user_id}).to_list(length=1000)
+    mood_docs = await db.mood_history.find({"user_id": user_id}).to_list(length=500)
+
+    liked_collection = await db.user_liked_songs.count_documents({"user_id": user_id})
+    liked_from_events = sum(1 for i in interactions if i.get("event_type") == "song_liked")
+    liked_songs = liked_collection or liked_from_events
+    skipped_songs = sum(
+        1 for i in interactions
+        if i.get("event_type") in ("song_skipped", "early_skip")
+    ) + sum(
+        1 for e in extended
+        if e.get("effective_event") == "early_skip" or e.get("event_type") == "song_skipped"
+    )
+
+    all_acts = extended + interactions
+    mood_counter = Counter(a.get("mood") for a in all_acts if a.get("mood"))
+    mood_counter.update(m.get("mood") for m in mood_docs if m.get("mood"))
+    genre_counter = Counter(a.get("genre") for a in all_acts if a.get("genre"))
+    artist_counter = Counter(a.get("artist") for a in all_acts if a.get("artist"))
+
+    extended_plays = [
+        e for e in extended
+        if e.get("event_type") == "song_played" or e.get("effective_event") == "song_completed"
+    ]
+    basic_plays = [i for i in interactions if i.get("event_type") == "song_played"]
+    listen_seconds = 0.0
+    for e in extended:
+        if e.get("listen_time_seconds"):
+            listen_seconds += float(e["listen_time_seconds"])
+        elif e.get("event_type") == "song_played":
+            listen_seconds += float((e.get("extra") or {}).get("duration_seconds") or 0)
+
+    activity_dates = _collect_activity_dates(all_acts) | _collect_activity_dates(
+        mood_docs, "created_at"
+    )
+
+    return {
+        "total_chats": total_chats,
+        "songs_recommended": songs_recommended,
+        "liked_songs": liked_songs,
+        "skipped_songs": skipped_songs,
+        "playlists_count": playlists_count,
+        "total_songs_played": len(extended_plays) + len(basic_plays),
+        "total_listening_minutes": round(listen_seconds / 60, 1),
+        "unique_artists": len({a.get("artist") for a in all_acts if a.get("artist")}),
+        "unique_genres": len({a.get("genre") for a in all_acts if a.get("genre")}),
+        "streak_days": _compute_streak(activity_dates),
+        "most_common_mood": mood_counter.most_common(1)[0][0] if mood_counter else None,
+        "favorite_genre": genre_counter.most_common(1)[0][0] if genre_counter else None,
+        "favorite_artist": artist_counter.most_common(1)[0][0] if artist_counter else None,
+    }
+
+
+async def get_mood_history(user_id: str, days: int = 30):
+    db = _get_db()
+    if db is None:
+        return []
+
+    start = datetime.now(timezone.utc) - timedelta(days=days)
+
+    # Fixed: was using db.mood_logs but chat.py writes to db.mood_history
+    logs = await db.mood_history.find({
+        "user_id": user_id,
+        "created_at": {"$gte": start},
+    }).to_list(length=500)
+
+    counter = Counter()
+    for log in logs:
+        timestamp = log.get("created_at")
+        if not timestamp:
+            continue
+        if isinstance(timestamp, str):
+            try:
+                timestamp = datetime.fromisoformat(timestamp)
+            except ValueError:
+                continue
+        date_key = timestamp.date().isoformat()
+        mood = log.get("mood", "calm")
+        counter[(date_key, mood)] += 1
+
+    return [
+        {"date": date, "mood": mood, "count": count}
+        for (date, mood), count in sorted(counter.items())
+    ]
+
+
+async def get_user_insights(user_id: str):
+    db = _get_db()
+    if db is None:
+        return {}
+
+    interactions = await db.user_interactions.find({"user_id": user_id}).to_list(length=1000)
+    extended = await db.user_interactions_extended.find({"user_id": user_id}).to_list(length=1000)
+    mood_history = await db.mood_history.find({"user_id": user_id}).to_list(length=500)
+    all_acts = extended + interactions
+
+    mood_counter = Counter(i.get("mood") for i in all_acts if i.get("mood"))
+    mood_counter.update(m.get("mood") for m in mood_history if m.get("mood"))
+
+    genre_counter = Counter(i.get("genre") for i in all_acts if i.get("genre"))
+    artist_counter = Counter(i.get("artist") for i in all_acts if i.get("artist"))
+
+    total_likes = await db.user_liked_songs.count_documents({"user_id": user_id})
+    if not total_likes:
+        total_likes = sum(1 for i in interactions if i.get("event_type") == "song_liked")
+    total_skips = sum(
+        1 for i in interactions
+        if i.get("event_type") in ("song_skipped", "early_skip")
+    ) + sum(
+        1 for e in extended
+        if e.get("effective_event") == "early_skip" or e.get("event_type") == "song_skipped"
+    )
+
+    most_common_mood = mood_counter.most_common(1)[0][0] if mood_counter else None
+    favorite_genre = genre_counter.most_common(1)[0][0] if genre_counter else None
+    favorite_artist = artist_counter.most_common(1)[0][0] if artist_counter else None
+
+    if most_common_mood and favorite_genre:
+        insight = (
+            f"You mostly prefer {most_common_mood} moods with {favorite_genre} music. "
+            f"LyriBotix will prioritize similar recommendations."
+        )
+        music_dna = f"{most_common_mood.title()} Listener"
+    elif most_common_mood:
+        insight = f"Your dominant mood is {most_common_mood}. Keep chatting to refine your music profile!"
+        music_dna = f"{most_common_mood.title()} Explorer"
+    else:
+        insight = "LyriBotix is still learning your taste. Like, skip, and save songs to improve recommendations."
+        music_dna = "Discovering"
+
+    return {
+        "most_common_mood": most_common_mood,
+        "favorite_genre": favorite_genre,
+        "favorite_artist": favorite_artist,
+        "music_dna": music_dna,
+        "insight": insight,
+        "total_likes": total_likes,
+        "total_skips": total_skips,
+        "top_moods": [{"name": k, "count": v} for k, v in mood_counter.most_common(5)],
+        "top_genres": [{"name": k, "count": v} for k, v in genre_counter.most_common(5)],
+        "top_artists": [{"name": k, "count": v} for k, v in artist_counter.most_common(5)],
+    }

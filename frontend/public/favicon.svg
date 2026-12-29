@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="lyriGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7C3AED" />
+      <stop offset="50%" stop-color="#8B5CF6" />
+      <stop offset="100%" stop-color="#EC4899" />
+    </linearGradient>
+    <linearGradient id="rimGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="rgba(255,255,255,0.3)" />
+      <stop offset="100%" stop-color="rgba(236,72,153,0.3)" />
+    </linearGradient>
+  </defs>
+  
+  <!-- Outer Badge Circle -->
+  <circle cx="32" cy="32" r="30" fill="url(#lyriGrad)" stroke="url(#rimGrad)" stroke-width="1.5" />
+  
+  <!-- Ambient Inner Glow -->
+  <circle cx="32" cy="32" r="28" fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="1" />
+
+  <!-- Flowing Soundwave Behind Note -->
+  <path 
+    d="M10 32C13 32 14 26 17 26C20 26 21 38 24 38C27 38 28 29 31 29C34 29 35 35 38 35C41 35 42 27 45 27C48 27 49 37 52 37C54 37 55 32 58 32" 
+    stroke="#FFFFFF" 
+    stroke-width="2.8" 
+    stroke-linecap="round" 
+    stroke-linejoin="round"
+    opacity="0.85"
+  />
+
+  <!-- Clean Iconic Double Eighth Note -->
+  <path 
+    d="M26 21C26 20.45 26.45 20 27 20L41 17.5C41.55 17.4 42 17.85 42 18.4V36.5C40.6 35.6 38.9 35 37 35C33.13 35 30 37.69 30 41C30 44.31 33.13 47 37 47C40.87 47 44 44.31 44 41V23.5L28 26.2V41.5C26.6 40.6 24.9 40 23 40C19.13 40 16 42.69 16 46C16 49.31 19.13 52 23 52C26.87 52 30 49.31 30 46V21H26Z" 
+    fill="#FFFFFF"
+  />
+</svg>

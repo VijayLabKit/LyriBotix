@@ -1,0 +1,1096 @@
+/* ── Screen Specific Layouts ────────────────────────────────────────────── */
+
+.screen-heading {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  margin-bottom: 16px;
+}
+
+/* Shared screen helpers */
+.screen-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.screen-top .screen-heading {
+  margin-bottom: 0;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.section-head.tight {
+  margin-top: 8px;
+}
+
+.on-accent-sub {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.link-action-icon {
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+
+.playlist-row-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.playlist-cover.lg {
+  width: 64px;
+  height: 64px;
+}
+
+.playlist-cover.accent {
+  background: var(--accent);
+}
+
+.playlist-hero-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.playlist-description {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.88);
+  overflow-wrap: anywhere;
+}
+
+.panel.create-form {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.panel.create-form .input-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.liked-search {
+  margin-top: 16px;
+}
+
+/* ── Auth ───────────────────────────────────────────────────────────────── */
+
+.auth-screen {
+  min-height: 100vh;
+  min-height: 100dvh;
+  height: 100dvh;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.auth-collage {
+  flex: 0 0 auto;
+  height: clamp(112px, 25dvh, 220px);
+  width: 100%;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+  gap: 4px;
+  padding: 4px;
+}
+
+.auth-collage-cell {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+  border-radius: var(--r);
+}
+
+.auth-collage-abstract {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border-radius: var(--r);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.auth-body {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  justify-content: safe center;
+  padding: 20px 24px calc(24px + var(--safe-bottom));
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+}
+
+.auth-body > * {
+  flex-shrink: 0;
+}
+
+.auth-body .wordmark {
+  font-size: 26px;
+  margin-bottom: 8px;
+}
+
+.auth-title {
+  font-size: 22px;
+  font-weight: 600;
+  margin-bottom: 20px;
+  text-align: center;
+}
+
+.auth-form {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.auth-screen .input-field,
+.auth-screen .password-field input,
+.auth-screen .btn {
+  min-height: 48px;
+}
+
+.auth-screen .input-field,
+.auth-screen .password-field input {
+  font-size: 16px;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  width: 100%;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #39474f;
+}
+
+.auth-error {
+  background: var(--input);
+  border: 1px solid #a82b47;
+  color: #f0a4a4;
+  border-radius: var(--r);
+  padding: 12px;
+  font-size: 13px;
+  width: 100%;
+}
+
+.auth-submit {
+  margin-top: 4px;
+}
+
+.password-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-field input {
+  width: 100%;
+  padding-right: 52px;
+}
+
+.password-toggle {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 48px;
+  height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  border-radius: var(--r);
+}
+
+.password-toggle:hover {
+  color: var(--text-primary);
+}
+
+/* Small phones (360px / 375px) */
+@media (max-width: 480px) {
+  .screen-scroll {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .tab-row,
+  .compact-scroll,
+  .cover-scroll,
+  .category-grid {
+    margin-left: -16px;
+    margin-right: -16px;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .chat-prompts {
+    margin-left: -16px;
+    margin-right: -16px;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .section-head {
+    gap: 8px;
+    margin: 20px 0 12px;
+  }
+
+  .section-title {
+    font-size: 20px;
+  }
+
+  .screen-top {
+    gap: 8px;
+  }
+
+  .screen-heading {
+    font-size: 20px;
+  }
+
+  .auth-collage {
+    height: clamp(104px, 23dvh, 180px);
+  }
+
+  .auth-body {
+    max-width: 420px;
+    padding: 16px 16px calc(20px + var(--safe-bottom));
+  }
+
+  .auth-body .wordmark {
+    font-size: 22px;
+    margin-bottom: 6px;
+  }
+
+  .auth-title {
+    font-size: 19px;
+    margin-bottom: 14px;
+  }
+
+  .auth-form {
+    gap: 10px;
+  }
+
+  .auth-divider {
+    margin: 12px 0;
+  }
+}
+
+/* Short or landscape phones: keep the collage compact so the form fits */
+@media (max-height: 640px) {
+  .auth-collage {
+    height: clamp(76px, 17dvh, 120px);
+  }
+
+  .auth-body {
+    padding-top: 12px;
+    padding-bottom: calc(14px + var(--safe-bottom));
+  }
+
+  .auth-body .wordmark {
+    font-size: 20px;
+    margin-bottom: 4px;
+  }
+
+  .auth-title {
+    font-size: 18px;
+    margin-bottom: 10px;
+  }
+
+  .auth-form {
+    gap: 8px;
+  }
+
+  .auth-divider {
+    margin: 10px 0;
+  }
+}
+
+/* Tablets and desktop: side-by-side layout with a constrained form column */
+@media (min-width: 768px) {
+  .auth-screen {
+    flex-direction: row;
+    overflow: hidden;
+  }
+
+  .auth-collage {
+    flex: 0 0 auto;
+    width: min(46%, 560px);
+    height: 100%;
+    grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    gap: 8px;
+    padding: 12px;
+    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 64%, transparent 100%);
+    mask-image: linear-gradient(to right, #000 0%, #000 64%, transparent 100%);
+  }
+
+  .auth-body {
+    flex: 1 1 auto;
+    height: 100%;
+    min-height: 0;
+    max-width: 460px;
+    overflow-y: auto;
+    justify-content: center;
+    justify-content: safe center;
+    padding: 32px 40px;
+  }
+
+  .auth-body .wordmark {
+    font-size: 30px;
+    margin-bottom: 10px;
+  }
+
+  .auth-title {
+    font-size: 26px;
+    margin-bottom: 24px;
+  }
+
+  .auth-form {
+    gap: 14px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .auth-collage {
+    width: 50%;
+    max-width: 720px;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+  }
+
+  .auth-body {
+    max-width: 480px;
+    padding: 40px 48px;
+  }
+}
+
+/* ── Search ─────────────────────────────────────────────────────────────── */
+
+.search-cancel {
+  color: var(--text-primary);
+}
+
+.recent-search-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.recent-search-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  width: 100%;
+  text-align: left;
+}
+
+.recent-search-row + .recent-search-row {
+  border-top: 1px solid #2b373e;
+}
+
+.recent-search-row .recent-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Liked Songs / Library Headers ──────────────────────────────────────── */
+
+.liked-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: var(--accent);
+  border-radius: var(--r);
+  padding: 24px;
+  margin-top: 16px;
+}
+
+.liked-hero-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: var(--r-round);
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.action-row {
+  display: flex;
+  gap: 8px;
+  margin: 16px 0;
+  flex-wrap: wrap;
+}
+
+.action-row .btn {
+  flex: 1;
+  min-width: 120px;
+}
+
+.library-tabs {
+  display: flex;
+  gap: 24px;
+  border-bottom: 1px solid #2b373e;
+  margin-bottom: 16px;
+}
+
+.library-tab {
+  min-height: 48px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  border-bottom: 2px solid transparent;
+}
+
+.library-tab.active {
+  color: var(--text-primary);
+  border-bottom-color: var(--accent);
+}
+
+/* ── Mood Mix ───────────────────────────────────────────────────────────── */
+
+.mood-hero {
+  background: var(--surface);
+  border-radius: var(--r);
+  padding: 16px;
+  margin-top: 16px;
+  margin-bottom: 16px;
+}
+
+/* ── Chat ───────────────────────────────────────────────────────────────── */
+
+/* The chat column fills the visible area above the fixed mini player / player
+   bar so the input row stays pinned right above it. */
+.screen-scroll.chat-scroll {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 8px);
+}
+
+.screen-scroll.chat-scroll:not(.no-player) {
+  padding-bottom: calc(var(--bottom-nav-h) + var(--mini-player-h) + var(--safe-bottom) + 16px);
+}
+
+.screen-scroll.chat-scroll .screen-inner {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-screen {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-head {
+  margin-top: 0;
+  margin-bottom: 8px;
+}
+
+.chat-messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 0;
+}
+
+.chat-empty {
+  margin: 0;
+}
+
+.chat-msg {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.chat-msg.user {
+  align-items: flex-end;
+}
+
+.chat-bubble {
+  max-width: 85%;
+  padding: 12px 16px;
+  border-radius: var(--r);
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.chat-bubble.user {
+  align-self: flex-end;
+  background: var(--accent);
+  color: var(--text-primary);
+}
+
+.chat-bubble.assistant {
+  align-self: flex-start;
+  background: var(--surface);
+  color: var(--text-primary);
+}
+
+.chat-bubble.error {
+  border: 1px solid #a82b47;
+}
+
+.chat-reply-songs {
+  display: flex;
+  flex-direction: column;
+  margin-top: 12px;
+  background: var(--surface);
+  border-radius: var(--r);
+  padding: 0 12px;
+  width: 100%;
+  max-width: 520px;
+}
+
+.chat-prompts {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 0 24px 8px;
+  margin: 0 -24px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  flex-shrink: 0;
+}
+
+.chat-prompts::-webkit-scrollbar {
+  display: none;
+}
+
+.chat-prompts .tab-chip {
+  min-height: 44px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.chat-error {
+  color: #f0a4a4;
+  padding-bottom: 4px;
+  font-size: 12px;
+}
+
+.chat-input-bar {
+  display: flex;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.chat-input-bar input {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-send {
+  width: 44px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+/* ── Profile / DNA / Analytics ──────────────────────────────────────────── */
+
+.profile-card {
+  background: var(--surface);
+  border-radius: var(--r);
+  padding: 24px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.profile-links {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.profile-avatar {
+  width: 64px;
+  height: 64px;
+  font-size: 24px;
+}
+
+.profile-info {
+  min-width: 0;
+}
+
+.profile-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-link-label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.profile-page {
+  max-width: 1120px;
+}
+
+.profile-layout {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
+  align-items: start;
+}
+
+.profile-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.profile-page .profile-card {
+  margin-bottom: 0;
+}
+
+.profile-page .stat-grid {
+  margin-bottom: 0;
+}
+
+.profile-contact-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.account-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.account-head .section-title {
+  margin: 0;
+}
+
+.account-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.account-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 48px;
+  padding: 10px 12px;
+  background: var(--input);
+  border-radius: var(--r);
+}
+
+.account-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.account-value {
+  margin: 0;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-value.empty {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.account-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.form-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  letter-spacing: 0.02em;
+}
+
+.form-hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.form-error {
+  font-size: 12px;
+  color: #f0a4a4;
+}
+
+.input-field[aria-invalid="true"] {
+  outline: 1px solid #a82b47;
+  outline-offset: -1px;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.form-actions .btn {
+  flex: 1 1 140px;
+}
+
+.profile-logout {
+  margin-top: 0;
+  color: #f0a4a4;
+}
+
+/* ── DNA / Analytics dashboard grid ─────────────────────────────────────── */
+
+.dashboard {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+
+.dashboard > * {
+  min-width: 0;
+  grid-column: 1 / -1;
+}
+
+.dashboard .section-head {
+  margin: 0;
+}
+
+.dashboard .stat-grid,
+.dashboard .chart-card {
+  margin-bottom: 0;
+}
+
+.dashboard .chart-wide {
+  grid-column: 1 / -1;
+}
+
+.profile-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+  padding: 0 16px;
+  background: var(--surface);
+  border-radius: var(--r);
+  text-align: left;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.stat-card {
+  background: var(--surface);
+  border-radius: var(--r);
+  padding: 16px;
+}
+
+.stat-value {
+  font-size: 24px;
+  font-weight: 600;
+  margin-top: 8px;
+}
+
+.chart-card {
+  background: var(--surface);
+  border-radius: var(--r);
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+.chart-card h3 {
+  font-size: 14px;
+  font-weight: 500;
+  margin-bottom: 16px;
+}
+
+.trait-row {
+  margin-bottom: 16px;
+}
+
+.trait-row-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+
+.trait-bar {
+  height: 6px;
+  background: var(--input);
+  border-radius: var(--r-round);
+  overflow: hidden;
+}
+
+.trait-bar-fill {
+  height: 100%;
+  border-radius: var(--r-round);
+}
+
+/* DNA / Analytics cards & charts */
+.dna-hero {
+  margin-bottom: 16px;
+  background: var(--accent);
+}
+
+.dna-summary {
+  margin-top: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.dna-hero > .dna-summary:first-child {
+  margin-top: 0;
+}
+
+.skeleton-hero {
+  height: 120px;
+  margin-bottom: 16px;
+}
+
+.skeleton-stat {
+  height: 84px;
+}
+
+.skeleton-chart {
+  height: 220px;
+}
+
+.skeleton-chart-lg {
+  height: 220px;
+  margin-bottom: 16px;
+}
+
+.skeleton-chart-sm {
+  height: 200px;
+}
+
+.chart-box {
+  width: 100%;
+  height: 220px;
+}
+
+.chart-box-sm {
+  width: 100%;
+  height: 200px;
+}
+
+.mood-chart-layout {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.mood-chart {
+  width: 180px;
+  height: 180px;
+}
+
+.mood-legend {
+  flex: 1;
+  min-width: 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mood-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.mood-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.mood-legend-name {
+  flex: 1;
+}
+
+.insights-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.insight-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.insight-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.insight-text {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.artist-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+
+.artist-row + .artist-row {
+  border-top: 1px solid #2b373e;
+}
+
+.artist-rank {
+  width: 24px;
+  text-align: center;
+  flex-shrink: 0;
+  font-weight: 600;
+}
+
+.artist-name {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (min-width: 768px) {
+  .screen-scroll.chat-scroll,
+  .screen-scroll.chat-scroll:not(.no-player) {
+    padding-bottom: calc(var(--desktop-player-h) + 16px);
+  }
+
+  .screen-scroll.chat-scroll.no-player {
+    padding-bottom: 16px;
+  }
+
+  .chat-prompts {
+    flex-wrap: wrap;
+    padding: 0 0 8px;
+    margin: 0;
+    overflow: visible;
+  }
+}
+
+@media (min-width: 1024px) {
+  .profile-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 24px;
+  }
+
+  .dashboard {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard > .chart-card:not(.chart-wide) {
+    grid-column: auto;
+  }
+}
+
+/* Mobile chat prompt row: keep the scroller inside the viewport. */
+@media (max-width: 480px) {
+  .chat-prompts {
+    margin-left: -16px;
+    margin-right: -16px;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
