@@ -84,17 +84,23 @@ app = FastAPI(
 )
 
 # ── CORS ─────────────────────────────────────────────────────────────────────
-origins = [
-    settings.FRONTEND_URL,
+_frontend_urls = [
+    url.strip().rstrip("/")
+    for url in settings.FRONTEND_URL.split(",")
+    if url.strip()
+]
+origins = list(dict.fromkeys(_frontend_urls + [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
     "http://localhost:3000",
     "http://127.0.0.1:3000",
-]
+]))
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
+    # Allow Vercel production and preview URLs.
+    allow_origin_regex=r"^https://[a-z0-9-]+\.vercel\.app$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
