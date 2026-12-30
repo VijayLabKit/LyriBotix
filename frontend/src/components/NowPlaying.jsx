@@ -140,6 +140,26 @@ export default function NowPlaying() {
           {currentSong.mood && <MoodBadge mood={currentSong.mood} />}
         </div>
 
+        <div className="now-playing-actions">
+          <button
+            type="button"
+            className="chip-action"
+            aria-pressed={liked}
+            aria-label={liked ? "Remove from Liked Songs" : "Like this song"}
+            onClick={() => toggleLike(currentSong)}
+          >
+            <Heart size={16} color={liked ? "var(--accent-bright)" : "currentColor"} fill={liked ? "var(--accent-bright)" : "none"} />
+            {liked ? "Liked" : "Like"}
+          </button>
+          <button
+            type="button"
+            className="chip-action"
+            onClick={() => setAddToPlaylistTrack(currentSong)}
+          >
+            <Plus size={16} /> Add to playlist
+          </button>
+        </div>
+
         <div className="now-playing-controls">
           <div className="progress-row">
             <span className="time">{formatSec(currentTime)}</span>

@@ -33,6 +33,17 @@ class Settings(BaseSettings):
     RATE_LIMIT_LOGIN: int = 10
     RATE_LIMIT_GLOBAL: int = 120
 
+    # Public app URL used in invite and password-reset links.
+    PUBLIC_APP_URL: str = "https://lyri-botix.vercel.app"
+
+    # Optional SMTP delivery for invites and password resets.
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = ""
+    SMTP_USE_TLS: bool = True
+
     model_config = SettingsConfigDict(
         env_file=str(ENV_FILE),
         env_file_encoding="utf-8",

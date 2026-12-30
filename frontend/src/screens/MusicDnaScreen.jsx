@@ -148,6 +148,10 @@ export default function MusicDnaScreen() {
     moods.length > 0 || artists.length > 0 || traits.length > 0;
 
   const traitMax = Math.max(1, ...traits.map((t) => (t.hasData ? t.value : 0)));
+  const totalEvents = Number(dnaRoot?.total_interactions ?? 0);
+  const hasEnoughListening = totalEvents >= 3;
+  const genreAxisWidth = Math.min(190, Math.max(110, Math.max(0, ...genres.map((g) => String(g.name).length)) * 6.6 + 18));
+  const genreChartHeight = Math.max(260, genres.length * 34 + 32);
 
   return (
     <div className="dashboard">
@@ -202,7 +206,7 @@ export default function MusicDnaScreen() {
             </div>
           )}
 
-          {traits.length > 0 && (
+          {(traits.length > 0 || moods.length > 0) && (
             <div className="chart-card span-6">
               <h3>Taste Traits</h3>
               {traits.map((trait) => (
@@ -230,57 +234,77 @@ export default function MusicDnaScreen() {
             </div>
           )}
 
-          {moods.length > 0 && (
+          {(traits.length > 0 || moods.length > 0) && (
             <div className="chart-card span-6">
               <h3>Mood Profile</h3>
-              <div className="mood-chart-layout">
-                <div className="mood-chart">
-                  <ResponsiveContainer>
-                    <PieChart>
-                      <Pie data={moods} dataKey="value" nameKey="name" innerRadius={46} outerRadius={80} paddingAngle={2} stroke="none">
-                        {moods.map((entry, i) => (
-                          <Cell key={entry.name} fill={CHART_COLORS[i % CHART_COLORS.length]} />
-                        ))}
-                      </Pie>
-                      <Tooltip contentStyle={TOOLTIP_STYLE} />
-                    </PieChart>
-                  </ResponsiveContainer>
+              {hasEnoughListening && moods.length > 0 ? (
+                <div className="mood-chart-layout">
+                  <div className="mood-chart">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie data={moods} dataKey="value" nameKey="name" innerRadius="45%" outerRadius="80%" paddingAngle={2} stroke="none">
+                          {moods.map((entry, i) => (
+                            <Cell key={entry.name} fill={CHART_COLORS[i % CHART_COLORS.length]} />
+                          ))}
+                        </Pie>
+                        <Tooltip contentStyle={TOOLTIP_STYLE} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <div className="mood-legend">
+                    {moods.map((mood, i) => (
+                      <div key={mood.name} className="mood-legend-row">
+                        <span className="mood-swatch" style={{ background: CHART_COLORS[i % CHART_COLORS.length] }} />
+                        <span className="mood-legend-name">{mood.name}</span>
+                        <span className="sub-title">{formatNumber(mood.value)}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <div className="mood-legend">
-                  {moods.map((mood, i) => (
-                    <div key={mood.name} className="mood-legend-row">
-                      <span className="mood-swatch" style={{ background: CHART_COLORS[i % CHART_COLORS.length] }} />
-                      <span className="mood-legend-name">{mood.name}</span>
-                      <span className="sub-title">{formatNumber(mood.value)}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              ) : (
+                <div className="chart-empty">Not enough listening data yet</div>
+              )}
             </div>
           )}
 
-          {genres.length > 0 && (
+          {(genres.length > 0 || artists.length > 0) && (
             <div className="chart-card span-6">
               <h3>Top Genres</h3>
-              <div className="chart-box">
-                <ResponsiveContainer>
-                  <BarChart data={genres} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
-                    <CartesianGrid stroke={THEME.border} vertical={false} />
-                    <XAxis dataKey="name" tick={AXIS_TICK} tickLine={false} axisLine={false} interval={0} />
-                    <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} allowDecimals={false} />
-                    <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
-                    <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={36}>
-                      {genres.map((entry, i) => (
-                        <Cell key={entry.name} fill={CHART_COLORS[i % CHART_COLORS.length]} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+              {hasEnoughListening && genres.length > 0 ? (
+                <div className="chart-box" style={{ height: genreChartHeight }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={genres}
+                      layout="vertical"
+                      margin={{ top: 4, right: 20, left: 4, bottom: 0 }}
+                    >
+                      <CartesianGrid stroke={THEME.border} horizontal={false} />
+                      <XAxis type="number" tick={AXIS_TICK} tickLine={false} axisLine={false} allowDecimals={false} />
+                      <YAxis
+                        type="category"
+                        dataKey="name"
+                        width={genreAxisWidth}
+                        tick={AXIS_TICK}
+                        tickLine={false}
+                        axisLine={false}
+                        interval={0}
+                      />
+                      <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
+                      <Bar dataKey="value" radius={[0, 4, 4, 0]} maxBarSize={20}>
+                        {genres.map((entry, i) => (
+                          <Cell key={entry.name} fill={CHART_COLORS[i % CHART_COLORS.length]} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <div className="chart-empty">Not enough listening data yet</div>
+              )}
             </div>
           )}
 
-          {artists.length > 0 && (
+          {(genres.length > 0 || artists.length > 0) && (
             <div className="chart-card span-6">
               <h3>Top Artists</h3>
               <div className="track-list">

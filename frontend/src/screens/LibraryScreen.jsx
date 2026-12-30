@@ -7,6 +7,7 @@ import AlbumArt from "../components/AlbumArt";
 import TrackMenu from "../components/TrackMenu";
 import EditPlaylistDialog from "../components/EditPlaylistDialog";
 import { EmptyState } from "../components/StateViews";
+import RelatedTracks from "../components/RelatedTracks";
 
 export default function LibraryScreen() {
   const {
@@ -197,6 +198,8 @@ export default function LibraryScreen() {
           {artists.length === 0 && <EmptyState message="Artists from your saved tracks will appear here." />}
         </>
       )}
+
+      <RelatedTracks />
 
       {editingPlaylist && (
         <EditPlaylistDialog

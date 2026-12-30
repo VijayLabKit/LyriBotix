@@ -1,4 +1,4 @@
-import { Home, Search, Library, MessageCircle, LogOut, Brain, BarChart2, ListMusic, Shield } from "lucide-react";
+import { Home, Search, Library, MessageCircle, LogOut, Brain, BarChart2, ListMusic, Shield, Bell } from "lucide-react";
 import { useApp } from "../hooks/useApp";
 import { LyriBotixLogo } from "./LyriBotixLogo";
 import UserAvatar from "./UserAvatar";
@@ -11,10 +11,12 @@ const NAV = [
   { id: "chat", label: "AI Chat", icon: MessageCircle },
   { id: "dna", label: "Music DNA", icon: Brain },
   { id: "analytics", label: "Analytics", icon: BarChart2 },
+  { id: "notifications", label: "Notifications", icon: Bell },
 ];
+const LIBRARY_PAGES = new Set(["library", "liked", "playlists", "playlist", "artist"]);
 
 export default function Sidebar() {
-  const { activePage, navigate, logout, confirm, setProfileOpen, currentUser } = useApp();
+  const { activePage, profileOpen, navigate, logout, confirm, setProfileOpen, currentUser } = useApp();
   const navItems = currentUser?.is_admin
     ? [...NAV, { id: "admin", label: "Admin", icon: Shield }]
     : NAV;
@@ -39,15 +41,19 @@ export default function Sidebar() {
         {navItems.map((item) => {
           const Icon = item.icon;
           const active =
-            activePage === item.id ||
-            (item.id === "library" && activePage === "artist");
+            !profileOpen &&
+            (activePage === item.id ||
+              (item.id === "library" && LIBRARY_PAGES.has(activePage)) ||
+              (item.id === "playlists" && activePage === "playlist"));
           return (
             <button
               key={item.id}
               className={`sidebar-link${active ? " active" : ""}`}
               onClick={() => navigate(item.id)}
               aria-label={item.label}
+              aria-title={item.label}
               title={item.label}
+              aria-current={active ? "page" : undefined}
             >
               <Icon size={18} />
               <span>{item.label}</span>
@@ -58,9 +64,11 @@ export default function Sidebar() {
 
       <div className="sidebar-footer">
         <button
-          className="sidebar-link sidebar-profile"
+          type="button"
+          className={`sidebar-link sidebar-profile${profileOpen ? " active" : ""}`}
           onClick={() => setProfileOpen(true)}
           aria-label="Open profile"
+          aria-current={profileOpen ? "page" : undefined}
           title="Profile"
         >
           <span className="avatar-btn sm" aria-hidden="true">

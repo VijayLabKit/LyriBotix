@@ -103,6 +103,12 @@ def normalize_genre_language(
             return None, lang_value or base.title()
     if lower in LANGUAGES:
         return None, lang_value or lower.title()
+    # Popularity labels are not genres.
+    if lower in {
+        "popular", "popular music", "hits", "top charts", "top chart",
+        "trending", "latest", "new releases", "featured", "top 50", "top",
+    }:
+        return None, lang_value
     return raw_genre.title() if raw_genre.islower() else raw_genre, lang_value
 
 

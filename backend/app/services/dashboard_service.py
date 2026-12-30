@@ -204,21 +204,39 @@ async def get_user_insights(user_id: str):
         if e.get("effective_event") == "early_skip" or e.get("event_type") == "song_skipped"
     )
 
-    most_common_mood = mood_counter.most_common(1)[0][0] if mood_counter else None
-    favorite_genre = genre_counter.most_common(1)[0][0] if genre_counter else None
-    favorite_artist = artist_counter.most_common(1)[0][0] if artist_counter else None
+    # Only draw conclusions from enough real listening events. One or two
+    # plays are not a taste signal.
+    total_positive_events = len(pos)
+    has_enough_data = total_positive_events >= 5
+    top_mood_pair = mood_counter.most_common(1)[0] if mood_counter else None
+    top_genre_pair = genre_counter.most_common(1)[0] if genre_counter else None
+    top_artist_pair = artist_counter.most_common(1)[0] if artist_counter else None
 
-    if most_common_mood and favorite_genre:
+    most_common_mood = top_mood_pair[0] if (top_mood_pair and top_mood_pair[1] >= 3) else None
+    favorite_genre = top_genre_pair[0] if (top_genre_pair and top_genre_pair[1] >= 3) else None
+    favorite_artist = top_artist_pair[0] if (top_artist_pair and top_artist_pair[1] >= 3) else None
+
+    if has_enough_data and most_common_mood and favorite_genre:
         insight = (
             f"You mostly prefer {most_common_mood} moods with {favorite_genre} music. "
             f"LyriBotix will prioritize similar recommendations."
         )
         music_dna = f"{most_common_mood.title()} Listener"
-    elif most_common_mood:
-        insight = f"Your dominant mood is {most_common_mood}. Keep chatting to refine your music profile!"
+    elif has_enough_data and favorite_genre:
+        insight = (
+            f"{favorite_genre} is your most played genre so far. "
+            f"LyriBotix will use it in your recommendations."
+        )
+        music_dna = f"{favorite_genre} Fan"
+    elif has_enough_data and most_common_mood:
+        insight = f"Your most common listening mood is {most_common_mood}. Keep listening to refine your profile."
         music_dna = f"{most_common_mood.title()} Explorer"
     else:
-        insight = "LyriBotix is still learning your taste. Like, skip, and save songs to improve recommendations."
+        insight = (
+            "Not enough listening data yet. Play a few more songs so LyriBotix can learn your taste."
+            if total_positive_events > 0
+            else "LyriBotix is still learning your taste. Like, skip, and save songs to improve recommendations."
+        )
         music_dna = "Discovering"
 
     return {
@@ -229,9 +247,11 @@ async def get_user_insights(user_id: str):
         "insight": insight,
         "total_likes": total_likes,
         "total_skips": total_skips,
-        "favorite_language": language_counter.most_common(1)[0][0] if language_counter else None,
+        "favorite_language": language_counter.most_common(1)[0][0] if (language_counter and has_enough_data) else None,
         "top_moods": [{"name": k, "count": v} for k, v in mood_counter.most_common(5)],
         "top_genres": [{"name": k, "count": v} for k, v in genre_counter.most_common(5)],
         "top_artists": [{"name": k.title(), "count": v} for k, v in artist_counter.most_common(5)],
         "top_languages": [{"name": k, "count": v} for k, v in language_counter.most_common(5)],
+        "total_positive_events": total_positive_events,
+        "has_enough_data": has_enough_data,
     }

@@ -5,6 +5,7 @@ import { usePlayer } from "../hooks/usePlayer";
 import { normalizeSong } from "../utils/song";
 import TrackRow from "../components/TrackRow";
 import { EmptyState } from "../components/StateViews";
+import RelatedTracks from "../components/RelatedTracks";
 
 export default function LikedSongsScreen() {
   const { likedSongs, navigate } = useApp();
@@ -96,6 +97,8 @@ export default function LikedSongsScreen() {
           message={songs.length ? "Try another search term." : "Tap the heart on any track to save it here."}
         />
       )}
+
+      <RelatedTracks />
     </div>
   );
 }

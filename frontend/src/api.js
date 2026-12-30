@@ -356,6 +356,42 @@ export async function logMusicEvent(payload) {
   });
 }
 
+// ── Notifications ─────────────────────────────────────────────────────────────
+export function getApiBaseUrl() {
+  return API_BASE_URL;
+}
+
+export async function getNotifications(limit = 50, offset = 0) {
+  return apiRequest(`/notifications?limit=${limit}&offset=${offset}`);
+}
+
+export async function getUnreadNotificationCount() {
+  return apiRequest("/notifications/unread-count");
+}
+
+export async function markNotificationRead(id) {
+  return apiRequest(`/notifications/${encodeURIComponent(id)}/read`, { method: "POST" });
+}
+
+export async function markAllNotificationsRead() {
+  return apiRequest("/notifications/read-all", { method: "POST" });
+}
+
+export async function deleteNotification(id) {
+  return apiRequest(`/notifications/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export async function getNotificationPreferences() {
+  return apiRequest("/notifications/preferences");
+}
+
+export async function updateNotificationPreferences(patch) {
+  return apiRequest("/notifications/preferences", {
+    method: "PUT",
+    body: JSON.stringify(patch),
+  });
+}
+
 // ── Admin ─────────────────────────────────────────────────────────────────────
 export async function getAdminOverview() {
   return apiRequest("/admin/overview");

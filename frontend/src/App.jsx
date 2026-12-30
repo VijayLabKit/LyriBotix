@@ -29,6 +29,7 @@ import AnalyticsScreen from "./screens/AnalyticsScreen";
 import ArtistScreen from "./screens/ArtistScreen";
 import ProfileScreen from "./screens/ProfileScreen";
 import AdminScreen from "./screens/AdminScreen";
+import NotificationsScreen from "./screens/NotificationsScreen";
 
 function ActiveScreen() {
   const { activePage, selectedPlaylistId, profileOpen, currentUser } = useApp();
@@ -47,6 +48,7 @@ function ActiveScreen() {
     case "analytics": return <AnalyticsScreen />;
     case "artist": return <ArtistScreen />;
     case "admin": return currentUser?.is_admin ? <AdminScreen /> : <HomeScreen />;
+    case "notifications": return <NotificationsScreen />;
     default: return <HomeScreen />;
   }
 }

@@ -13,6 +13,9 @@ PUT    /library/artist-profiles
 import logging
 from datetime import datetime, timezone
 
+from app.services.playlists_service import refresh_default_playlists
+from ml.background import spawn
+
 from fastapi import APIRouter, Depends, status
 
 from app.database import get_db

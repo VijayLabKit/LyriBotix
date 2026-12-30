@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -31,6 +31,8 @@ const TOOLTIP_STYLE = {
 };
 
 const AXIS_TICK = { fill: THEME.textSecondary, fontSize: 11 };
+const ACTIVITY_DAYS = 14;
+const MIN_CHART_EVENTS = 3;
 
 const METRICS = [
   ["Songs Played", ["total_songs_played", "songs_played", "total_plays", "play_count", "plays"]],
@@ -70,27 +72,60 @@ function normalizeInsights(raw) {
     .filter(Boolean);
 }
 
-function normalizeMoodHistory(raw) {
+function localDateKey(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function formatDayTick(date) {
+  try {
+    return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  } catch {
+    return localDateKey(date);
+  }
+}
+
+/** Build a continuous date range with zero-filled days and readable labels. */
+function buildContinuousActivity(raw, days = ACTIVITY_DAYS) {
   const list = Array.isArray(raw)
     ? raw
-    : raw?.history || raw?.data || raw?.mood_history || raw?.items;
+    : raw?.history || raw?.data || raw?.mood_history || raw?.items || [];
 
-  if (Array.isArray(list) && list.length) {
-    const hasDates = list.some((item) => item && typeof item === "object" && (item.date || item.day));
-    if (!hasDates) return toChartData(list, "Mood");
-    const grouped = new Map();
+  const totals = new Map();
+  if (Array.isArray(list)) {
     list.forEach((item) => {
       if (!item || typeof item !== "object") return;
-      const label = String(item.date || item.day).slice(5);
-      const value = Number(
-        firstDefined(item.count, item.value, item.score, item.plays, item.total, 1)
-      );
-      grouped.set(label, (grouped.get(label) || 0) + (Number.isFinite(value) ? value : 0));
+      const dateValue = item.date || item.day;
+      if (!dateValue) return;
+      const key = String(dateValue).slice(0, 10);
+      const value = Number(firstDefined(item.count, item.value, item.score, item.plays, item.total, 0));
+      if (!Number.isFinite(value) || value <= 0) return;
+      totals.set(key, (totals.get(key) || 0) + value);
     });
-    return [...grouped.entries()].map(([name, value]) => ({ name, value }));
   }
 
-  return toChartData(raw?.distribution || raw?.moods || raw, "Mood");
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const out = [];
+  for (let i = days - 1; i >= 0; i -= 1) {
+    const day = new Date(today);
+    day.setDate(today.getDate() - i);
+    const key = localDateKey(day);
+    out.push({
+      key,
+      name: formatDayTick(day),
+      fullDate: key,
+      value: totals.get(key) || 0,
+    });
+  }
+  return out;
+}
+
+function axisWidthFor(labels, fallback = 110) {
+  const longest = labels.reduce((max, label) => Math.max(max, String(label || "").length), 0);
+  return Math.min(190, Math.max(fallback, longest * 6.6 + 18));
 }
 
 export default function AnalyticsScreen() {
@@ -138,13 +173,6 @@ export default function AnalyticsScreen() {
       setInsightsData(insightsRes.status === "fulfilled" ? insightsRes.value : null);
       setMoodHistory(moodRes.status === "fulfilled" ? moodRes.value : null);
       setProfile(profileRes.status === "fulfilled" ? profileRes.value : null);
-      if (
-        statsRes.status === "rejected" &&
-        insightsRes.status === "rejected" &&
-        moodRes.status === "rejected"
-      ) {
-        setError(statsRes.reason?.message || "Could not load analytics.");
-      }
       setLoading(false);
     })();
     return () => {
@@ -183,38 +211,52 @@ export default function AnalyticsScreen() {
       .map(([key, value]) => ({ label: humanizeKey(key), value }));
   }
 
-  const activity = normalizeMoodHistory(moodHistory);
-  const genres = toChartData(
-    firstDefined(
-      statsRoot.top_genres,
-      statsRoot.genres,
-      profileRoot.top_genres,
-      profileRoot.genres,
-      insightsData?.top_genres
-    ),
-    "Genre"
-  ).slice(0, 8);
-  const moods = toChartData(
-    firstDefined(
-      statsRoot.mood_distribution,
-      statsRoot.top_moods,
-      statsRoot.moods,
-      profileRoot.top_moods,
-      profileRoot.moods
-    ),
-    "Mood"
-  ).slice(0, 8);
-  const insights = normalizeInsights(insightsData);
+  // Charts and insights read the same counters from /dashboard/user-insights
+  // so the two pages always agree.
+  const genres = useMemo(
+    () =>
+      toChartData(
+        firstDefined(insightsData?.top_genres, profileRoot.top_genres, statsRoot.top_genres, statsRoot.genres),
+        "Genre"
+      )
+        .filter((item) => item && item.name && item.name.toLowerCase() !== "popular")
+        .slice(0, 8),
+    [insightsData, profileRoot, statsRoot]
+  );
+
+  const moods = useMemo(
+    () =>
+      toChartData(
+        firstDefined(insightsData?.top_moods, profileRoot.top_moods, statsRoot.top_moods, statsRoot.moods),
+        "Mood"
+      ).slice(0, 8),
+    [insightsData, profileRoot, statsRoot]
+  );
+
+  const activity = useMemo(() => buildContinuousActivity(moodHistory, ACTIVITY_DAYS), [moodHistory]);
+  const activityTotal = activity.reduce((sum, entry) => sum + entry.value, 0);
+
+  const rawInsights = normalizeInsights(insightsData);
+  const insights = rawInsights.filter((item) => !/popular music/i.test(item.text));
+
+  const totalPositive = Number(insightsData?.total_positive_events ?? 0);
+  const chartsReady =
+    insightsData?.total_positive_events == null
+      ? genres.length > 0 || moods.length > 0
+      : totalPositive >= MIN_CHART_EVENTS;
 
   const hasContent =
     metrics.length > 0 ||
-    activity.length > 0 ||
+    activityTotal > 0 ||
     genres.length > 0 ||
     moods.length > 0 ||
     insights.length > 0;
 
+  const genreAxisWidth = axisWidthFor(genres.map((g) => g.name), 110);
+  const genreChartHeight = Math.max(260, genres.length * 34 + 32);
+
   return (
-    <div className="dashboard">
+    <div className="dashboard analytics-dashboard">
       <div className="section-head tight">
         <h1 className="section-title">Analytics</h1>
         <button
@@ -229,7 +271,7 @@ export default function AnalyticsScreen() {
       </div>
 
       {loading ? (
-        <div aria-label="Loading analytics" role="status">
+        <div aria-label="Loading analytics" role="status" className="dashboard-loading">
           <div className="stat-grid">
             {Array.from({ length: 4 }).map((_, i) => (
               <div key={i} className="skeleton skeleton-stat" />
@@ -258,38 +300,61 @@ export default function AnalyticsScreen() {
             </div>
           )}
 
-          {activity.length > 0 && (
-            <div className="chart-card chart-wide">
-              <h3>Listening Activity</h3>
+          <div className="chart-card chart-wide">
+            <h3>Listening Activity</h3>
+            {activityTotal > 0 ? (
               <div className="chart-box">
-                <ResponsiveContainer>
+                <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={activity} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
                     <CartesianGrid stroke={THEME.border} vertical={false} />
-                    <XAxis dataKey="name" tick={AXIS_TICK} tickLine={false} axisLine={false} interval="preserveStartEnd" />
+                    <XAxis
+                      dataKey="name"
+                      tick={AXIS_TICK}
+                      tickLine={false}
+                      axisLine={false}
+                      interval={0}
+                      angle={-35}
+                      textAnchor="end"
+                      height={48}
+                    />
                     <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} allowDecimals={false} />
-                    <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
-                    <Bar dataKey="value" fill={THEME.accent} radius={[4, 4, 0, 0]} maxBarSize={28} />
+                    <Tooltip
+                      contentStyle={TOOLTIP_STYLE}
+                      cursor={{ fill: "rgba(255,255,255,0.04)" }}
+                      labelFormatter={(_, payload) => payload?.[0]?.payload?.fullDate || ""}
+                    />
+                    <Bar dataKey="value" fill={THEME.accent} radius={[4, 4, 0, 0]} maxBarSize={24} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-            </div>
-          )}
+            ) : (
+              <div className="chart-empty">Not enough listening data yet</div>
+            )}
+          </div>
 
-          {genres.length > 0 && (
-            <div className="chart-card span-6">
-              <h3>Top Genres</h3>
-              <div className="chart-box-sm">
-                <ResponsiveContainer>
+          <div className="chart-card span-6">
+            <h3>Top Genres</h3>
+            {chartsReady && genres.length > 0 ? (
+              <div className="chart-box" style={{ height: genreChartHeight }}>
+                <ResponsiveContainer width="100%" height="100%">
                   <BarChart
                     data={genres}
                     layout="vertical"
-                    margin={{ top: 4, right: 16, left: 8, bottom: 0 }}
+                    margin={{ top: 4, right: 20, left: 4, bottom: 0 }}
                   >
                     <CartesianGrid stroke={THEME.border} horizontal={false} />
                     <XAxis type="number" tick={AXIS_TICK} tickLine={false} axisLine={false} allowDecimals={false} />
-                    <YAxis type="category" dataKey="name" width={84} tick={AXIS_TICK} tickLine={false} axisLine={false} />
+                    <YAxis
+                      type="category"
+                      dataKey="name"
+                      width={genreAxisWidth}
+                      tick={AXIS_TICK}
+                      tickLine={false}
+                      axisLine={false}
+                      interval={0}
+                    />
                     <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
-                    <Bar dataKey="value" radius={[0, 4, 4, 0]} maxBarSize={18}>
+                    <Bar dataKey="value" radius={[0, 4, 4, 0]} maxBarSize={20}>
                       {genres.map((entry, i) => (
                         <Cell key={entry.name} fill={CATEGORY_COLORS[i % CATEGORY_COLORS.length]} />
                       ))}
@@ -297,22 +362,24 @@ export default function AnalyticsScreen() {
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-            </div>
-          )}
+            ) : (
+              <div className="chart-empty">Not enough listening data yet</div>
+            )}
+          </div>
 
-          {moods.length > 0 && (
-            <div className="chart-card span-6">
-              <h3>Mood Distribution</h3>
+          <div className="chart-card span-6">
+            <h3>Mood Distribution</h3>
+            {chartsReady && moods.length > 0 ? (
               <div className="mood-chart-layout">
                 <div className="mood-chart">
-                  <ResponsiveContainer>
+                  <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
                         data={moods}
                         dataKey="value"
                         nameKey="name"
-                        innerRadius={46}
-                        outerRadius={80}
+                        innerRadius="45%"
+                        outerRadius="80%"
                         paddingAngle={2}
                         stroke="none"
                       >
@@ -332,13 +399,15 @@ export default function AnalyticsScreen() {
                         style={{ background: CHART_COLORS[i % CHART_COLORS.length] }}
                       />
                       <span className="mood-legend-name">{mood.name}</span>
-                      <span className="sub-title">{formatNumber(mood.value)}</span>
+                      <span className="sub-title mood-legend-value">{formatNumber(mood.value)}</span>
                     </div>
                   ))}
                 </div>
               </div>
-            </div>
-          )}
+            ) : (
+              <div className="chart-empty">Not enough listening data yet</div>
+            )}
+          </div>
 
           {insights.length > 0 && (
             <div className="chart-card chart-wide">

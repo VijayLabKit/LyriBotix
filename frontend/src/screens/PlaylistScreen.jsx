@@ -7,6 +7,7 @@ import { extractList, playlistCover, songId } from "../utils/song";
 import TrackRow from "../components/TrackRow";
 import EditPlaylistDialog from "../components/EditPlaylistDialog";
 import { EmptyState } from "../components/StateViews";
+import RelatedTracks from "../components/RelatedTracks";
 
 export default function PlaylistScreen({ playlistId }) {
   const { playlists, navigate, deletePlaylist, confirm, toast } = useApp();
@@ -112,6 +113,8 @@ export default function PlaylistScreen({ playlistId }) {
       ) : (
         <EmptyState message="This playlist has no songs yet." />
       )}
+
+      <RelatedTracks />
 
       {editing && playlist && (
         <EditPlaylistDialog playlist={playlist} onClose={() => setEditing(false)} />

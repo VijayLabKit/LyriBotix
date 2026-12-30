@@ -147,7 +147,7 @@ export default function AdminScreen() {
                   <tbody>
                     {users.map((user) => (
                       <tr key={user.id}>
-                        <td>
+                        <td data-label="User">
                           <div className="admin-user-cell">
                             <span className="avatar-btn sm" aria-hidden="true">
                               <UserAvatar user={user} />
@@ -158,11 +158,11 @@ export default function AdminScreen() {
                             </div>
                           </div>
                         </td>
-                        <td>{formatDate(user.created_at)}</td>
-                        <td>{user.playlists_count ?? 0}</td>
-                        <td>{user.liked_songs_count ?? 0}</td>
-                        <td>{user.chat_messages_count ?? 0}</td>
-                        <td>
+                        <td data-label="Joined">{formatDate(user.created_at)}</td>
+                        <td data-label="Playlists">{user.playlists_count ?? 0}</td>
+                        <td data-label="Liked">{user.liked_songs_count ?? 0}</td>
+                        <td data-label="Chats">{user.chat_messages_count ?? 0}</td>
+                        <td data-label="Role">
                           {user.is_admin ? (
                             <span className="admin-badge">Admin</span>
                           ) : (

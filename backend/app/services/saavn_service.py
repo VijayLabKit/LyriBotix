@@ -184,8 +184,20 @@ def _normalize_track(
     external_url = item.get("perma_url") or f"https://www.jiosaavn.com/song/{track_id}"
 
     # Genre & Language (stored separately; 'Punjabi Music' is a language)
-    language = (item.get("language") or (item.get("more_info") or {}).get("language") or "Hindi").capitalize()
-    genre = MOOD_TO_GENRE.get(mood) or item.get("genre") or "Popular"
+    more_info = item.get("more_info") or {}
+    language = (item.get("language") or more_info.get("language") or "Hindi").capitalize()
+    raw_genre = (
+        item.get("genre")
+        or more_info.get("genre")
+        or ""
+    )
+    if isinstance(raw_genre, str) and raw_genre.strip().lower() in {
+        "", "popular", "popular music", "hits", "trending", "top charts", "latest", "new"
+    }:
+        raw_genre = ""
+    # Use real genre metadata when present. A mood-derived genre is only a
+    # fallback, and "Popular" is never stored as a genre.
+    genre = raw_genre.strip().title() if isinstance(raw_genre, str) and raw_genre.strip() else (MOOD_TO_GENRE.get(mood) or None)
 
     if not recommendation_reason:
         if mood:
@@ -203,7 +215,7 @@ def _normalize_track(
         "genre": genre,
         "language": language,
         "mood_tag": mood,
-        "tags": [language, genre, mood] if mood else [language, genre],
+        "tags": [tag for tag in (language, genre, mood) if tag],
         "source": "saavn",
         "audio_url": audio_url,
         "preview_url": audio_url,

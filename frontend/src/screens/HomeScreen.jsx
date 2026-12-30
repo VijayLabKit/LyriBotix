@@ -399,7 +399,7 @@ export default function HomeScreen() {
               ))}
             </div>
           ) : (
-            <EmptyState title="No mixes yet" message="Mood mixes will appear when the catalogue is available." />
+            <EmptyState title="No mood mixes right now" message="Mood mixes will show here when songs are available. Try another Discover tab." />
           )
         ) : hasFeedContent ? (
           <div className="track-list">
@@ -408,7 +408,7 @@ export default function HomeScreen() {
             ))}
           </div>
         ) : (
-          <EmptyState title={`Nothing in ${activeTab}`} message="Try another tab or check back later." />
+          <EmptyState title={`No songs in ${activeTab} right now`} message="Check back later or try another Discover tab." />
         )}
       </div>
 

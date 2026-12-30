@@ -1590,3 +1590,468 @@ input[type="range"].accent-range::-moz-range-thumb { background: var(--accent-br
 .admin-page .stat-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; }
 .admin-badge { background: rgba(68, 186, 237, 0.16); color: var(--accent-bright); }
 .admin-users-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Sections 20 & 21 — chart card/grid fix, mobile parity, touch targets
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* Shared chart grid: two equal columns on desktop, one below 900px. */
+.dashboard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+}
+
+.dashboard > * {
+  width: 100%;
+  min-width: 0;
+  grid-column: 1 / -1;
+}
+
+.dashboard .stat-grid,
+.dashboard .chart-wide,
+.dashboard .section-head,
+.dashboard .dna-hero,
+.dashboard .panel {
+  grid-column: 1 / -1;
+}
+
+.dashboard .span-6,
+.dashboard .span-4 {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 900px) {
+  .dashboard {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard .span-6,
+  .dashboard .span-4 {
+    grid-column: auto;
+  }
+}
+
+/* Shared card: always fills its grid cell and never collapses. */
+.chart-card {
+  width: 100%;
+  min-width: min(320px, 100%);
+  min-height: 340px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 0;
+}
+
+.chart-card h3 {
+  flex-shrink: 0;
+  margin-bottom: 16px;
+}
+
+.chart-box,
+.chart-box-sm {
+  width: 100%;
+  min-width: 0;
+  min-height: 260px;
+  height: 260px;
+}
+
+.chart-empty {
+  flex: 1;
+  min-height: 260px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 16px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.chart-card .recharts-wrapper,
+.chart-card .recharts-surface,
+.chart-card .recharts-responsive-container {
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* Donut + legend stay inside the card at every width. */
+.mood-chart-layout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.mood-chart {
+  width: 100%;
+  max-width: 220px;
+  min-width: 0;
+  height: 220px;
+  margin: 0 auto;
+}
+
+.mood-legend {
+  min-width: 0;
+  width: 100%;
+}
+
+.mood-legend-row {
+  min-width: 0;
+}
+
+.mood-legend-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mood-legend-value {
+  flex-shrink: 0;
+  text-align: right;
+}
+
+.artist-row {
+  min-width: 0;
+}
+
+.artist-name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.artist-row .sub-title:last-child {
+  flex-shrink: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Traits: label + score on one line, then a full-width bar. */
+.trait-row {
+  width: 100%;
+  min-width: 0;
+}
+
+.trait-row-head {
+  gap: 12px;
+  min-width: 0;
+}
+
+.trait-row-head > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.trait-bar {
+  width: 100%;
+}
+
+.dashboard-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  grid-column: 1 / -1;
+}
+
+/* Now Playing quick actions (mobile full-screen player + dialog). */
+.now-playing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.chip-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--r-round);
+  background: var(--input);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.chip-action:hover {
+  background: var(--raised);
+}
+
+.chip-action[aria-pressed="true"] {
+  background: rgba(68, 186, 237, 0.18);
+  color: var(--accent-bright);
+}
+
+/* More sheet (bottom navigation). */
+.more-sheet {
+  max-width: 420px;
+}
+
+.more-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.more-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 12px;
+  border-radius: var(--r);
+  background: var(--input);
+  text-align: left;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.more-item:hover {
+  background: var(--raised);
+}
+
+.more-item.danger {
+  color: #f0a4a4;
+}
+
+/* Notifications inbox. */
+.notifications-page {
+  min-width: 0;
+}
+
+.notification-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.notification-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  min-width: 0;
+}
+
+.notification-card.unread {
+  border-color: var(--accent-bright);
+}
+
+.notification-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.notification-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: var(--r-round);
+  background: var(--raised);
+  color: var(--accent-bright);
+}
+
+.notification-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.notification-body {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.notification-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+/* Touch: no hover-only actions, comfortable targets. */
+button,
+[role="button"],
+.tab-chip,
+.sidebar-link,
+.bottom-nav-item {
+  touch-action: manipulation;
+}
+
+.popover-menu {
+  z-index: 100;
+}
+
+.popover-menu button {
+  min-height: 48px;
+}
+
+.menu-anchor .btn-icon,
+.track-row-actions .btn-icon {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* Mobile parity: no sideways overflow, media never escapes its card. */
+html,
+body,
+#root,
+.app-shell,
+.main-column {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+img,
+svg,
+canvas {
+  max-width: 100%;
+}
+
+.track-row,
+.playlist-row,
+.playlist-card,
+.compact-card,
+.stat-card,
+.panel {
+  min-width: 0;
+}
+
+.compact-scroll,
+.cover-scroll,
+.category-grid,
+.playlists-grid,
+.mixes-grid,
+.track-list {
+  width: 100%;
+}
+
+/* Short pages keep related recommendations underneath. */
+.related-tracks {
+  margin-top: 24px;
+}
+
+/* Admin tables become card lists on small screens. */
+@media (max-width: 700px) {
+  .admin-table-wrap {
+    overflow-x: visible;
+  }
+
+  .admin-table {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .admin-table thead {
+    display: none;
+  }
+
+  .admin-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .admin-table tr {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+  }
+
+  .admin-table td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0;
+    border: none;
+    text-align: right;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .admin-table td::before {
+    content: attr(data-label);
+    color: var(--text-secondary);
+    font-size: 12px;
+    flex-shrink: 0;
+    text-align: left;
+  }
+
+  .admin-table td:first-child {
+    justify-content: flex-start;
+    text-align: left;
+  }
+
+  .admin-table td:first-child::before {
+    display: none;
+  }
+
+  .admin-user-cell {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .admin-user-name,
+  .admin-user-email {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 480px) {
+  .now-playing-cover-wrap {
+    max-width: min(300px, 78vw);
+  }
+
+  .notification-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .mood-chart {
+    max-width: 200px;
+    height: 200px;
+  }
+}
+
+/* Discover tabs: wrap on small screens so all five stay visible. */
+@media (max-width: 480px) {
+  .home-page .tab-row {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+  .home-page .tab-chip {
+    flex: 0 0 auto;
+  }
+}

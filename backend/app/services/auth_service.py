@@ -29,11 +29,12 @@ def is_admin_email(email: str | None) -> bool:
     return email.strip().lower() in admins
 
 
-def create_access_token(user_id: str) -> str:
+def create_access_token(user_id: str, two_factor: bool = False) -> str:
     expire = datetime.now(timezone.utc) + timedelta(minutes=settings.JWT_EXPIRE_MINUTES)
     payload = {
         "sub": str(user_id),
         "exp": expire,
+        "two_factor": bool(two_factor),
     }
     return jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
 

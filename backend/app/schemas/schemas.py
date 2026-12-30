@@ -10,11 +10,14 @@ class SignupRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=80)
     email: EmailStr
     password: str = Field(..., min_length=6, max_length=128)
+    privacy_consent: Optional[bool] = None
+    activity_consent: Optional[bool] = None
 
 
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=1, max_length=128)
+    totp_code: Optional[str] = Field(None, max_length=12)
 
 
 class UserPublic(BaseModel):
@@ -24,6 +27,13 @@ class UserPublic(BaseModel):
     phone: Optional[str] = None
     avatar_url: Optional[str] = None
     is_admin: bool = False
+    role: str = "user"
+    suspended: bool = False
+    two_factor_enabled: bool = False
+    two_factor_required: bool = False
+    privacy_consent: bool = False
+    activity_consent: bool = True
+    promo_opt_out: bool = False
     created_at: datetime
 
 
@@ -44,14 +54,21 @@ class TokenResponse(BaseModel):
 
 class AdminOverview(BaseModel):
     total_users: int = 0
+    active_users: int = 0
     admin_users: int = 0
     new_users_7d: int = 0
+    new_users_30d: int = 0
     total_playlists: int = 0
     total_liked_songs: int = 0
     total_chat_messages: int = 0
     total_interactions: int = 0
+    total_plays: int = 0
+    listening_hours: float = 0.0
     total_mood_sessions: int = 0
     total_taste_profiles: int = 0
+    top_songs: List[dict[str, Any]] = []
+    top_artists: List[dict[str, Any]] = []
+    top_searches: List[dict[str, Any]] = []
 
 
 class AdminUserOut(BaseModel):
@@ -60,10 +77,17 @@ class AdminUserOut(BaseModel):
     email: EmailStr
     phone: Optional[str] = None
     is_admin: bool = False
+    role: str = "user"
+    suspended: bool = False
+    two_factor_enabled: bool = False
     created_at: datetime
+    last_login_at: Optional[datetime] = None
+    last_active_at: Optional[datetime] = None
+    active: bool = False
     playlists_count: int = 0
     liked_songs_count: int = 0
     chat_messages_count: int = 0
+    play_count: int = 0
 
 
 class AdminUsersResponse(BaseModel):
@@ -71,6 +95,103 @@ class AdminUsersResponse(BaseModel):
     limit: int
     offset: int
     users: List[AdminUserOut] = []
+
+
+class AdminUserUpdateRequest(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=80)
+    email: Optional[EmailStr] = None
+    phone: Optional[str] = Field(None, max_length=32)
+    role: Optional[str] = None
+    suspended: Optional[bool] = None
+
+
+class AdminInviteRequest(BaseModel):
+    name: Optional[str] = Field(None, max_length=80)
+    email: EmailStr
+    role: str = "user"
+
+
+class AdminNotificationPreviewRequest(BaseModel):
+    target_type: Literal["user", "role", "segment", "all"] = "all"
+    target_value: Optional[str] = None
+    promo: bool = False
+
+
+class AdminNotificationSendRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=120)
+    body: str = Field("", max_length=2000)
+    type: str = Field("info", max_length=32)
+    link: Optional[str] = Field(None, max_length=500)
+    promo: bool = False
+    target_type: Literal["user", "role", "segment", "all"] = "all"
+    target_value: Optional[str] = None
+    scheduled_for: Optional[str] = None
+
+
+class NotificationOut(BaseModel):
+    id: str
+    title: str
+    body: str = ""
+    type: str = "info"
+    link: Optional[str] = None
+    promo: bool = False
+    read: bool = False
+    read_at: Optional[datetime] = None
+    created_at: datetime
+
+
+class NotificationsResponse(BaseModel):
+    items: List[NotificationOut] = []
+    total: int = 0
+    unread_count: int = 0
+
+
+class NotificationPreferencesRequest(BaseModel):
+    promo_opt_out: bool = False
+
+
+class ContentSongRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    artist: str = Field(..., min_length=1, max_length=200)
+    album: Optional[str] = Field(None, max_length=200)
+    audio_url: Optional[str] = Field(None, max_length=2000)
+    image_url: Optional[str] = Field(None, max_length=2000)
+    duration_seconds: Optional[int] = Field(None, ge=0, le=86400)
+    genre: Optional[str] = Field(None, max_length=80)
+    language: Optional[str] = Field(None, max_length=80)
+    mood_tag: Optional[str] = Field(None, max_length=80)
+    active: bool = True
+
+
+class ContentArtistRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=160)
+    about: Optional[str] = Field(None, max_length=2000)
+    image_url: Optional[str] = Field(None, max_length=2000)
+    active: bool = True
+
+
+class ContentCategoryRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    description: Optional[str] = Field(None, max_length=300)
+    icon: Optional[str] = Field(None, max_length=40)
+    order: int = 0
+    active: bool = True
+
+
+class ContentSettingsRequest(BaseModel):
+    tabs: Optional[List[dict[str, Any]]] = None
+    featured: Optional[List[dict[str, Any]]] = None
+
+
+class ReportCreateRequest(BaseModel):
+    song_id: Optional[str] = Field(None, max_length=200)
+    reason: str = Field(..., min_length=1, max_length=120)
+    details: Optional[str] = Field(None, max_length=1000)
+
+
+class ReportUpdateRequest(BaseModel):
+    status: Literal["open", "reviewing", "resolved", "dismissed"]
+    note: Optional[str] = Field(None, max_length=1000)
 
 
 # ─── Chat ────────────────────────────────────────────────────────────────────
@@ -216,6 +337,10 @@ class PlaylistOut(BaseModel):
     songs: List[dict[str, Any]] = []
     song_count: int = 0
     created_at: datetime
+    is_default: bool = False
+    system_key: Optional[str] = None
+    icon: Optional[str] = None
+    updated_at: Optional[datetime] = None
 
 
 # ─── Library (liked songs, artist profiles) ──────────────────────────────────
@@ -278,6 +403,8 @@ class UserInsights(BaseModel):
     top_artists: List[dict[str, Any]] = []
     top_languages: List[dict[str, Any]] = []
     favorite_language: Optional[str] = None
+    total_positive_events: int = 0
+    has_enough_data: bool = False
 
 
 # ─── ML / Music DNA ──────────────────────────────────────────────────────────
@@ -344,3 +471,37 @@ class SearchPatternsOut(BaseModel):
     total_searches: int = 0
     top_search_terms: List[dict] = []
     recent_queries: List[str] = []
+
+
+# ─── Privacy, 2FA and auth completion ────────────────────────────────────────
+
+class ConsentUpdateRequest(BaseModel):
+    activity_consent: Optional[bool] = None
+    promo_opt_out: Optional[bool] = None
+
+
+class DeleteAccountRequest(BaseModel):
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class TwoFactorEnableRequest(BaseModel):
+    code: str = Field(..., min_length=6, max_length=12)
+
+
+class TwoFactorDisableRequest(BaseModel):
+    password: str = Field(..., min_length=1, max_length=128)
+    code: Optional[str] = Field(None, max_length=12)
+
+
+class AcceptInviteRequest(BaseModel):
+    token: str = Field(..., min_length=10, max_length=300)
+    password: str = Field(..., min_length=6, max_length=128)
+
+
+class RequestPasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(..., min_length=10, max_length=300)
+    password: str = Field(..., min_length=6, max_length=128)
