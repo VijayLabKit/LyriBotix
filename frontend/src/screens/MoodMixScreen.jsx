@@ -67,9 +67,7 @@ export default function MoodMixScreen() {
 
       <div className="mood-hero">
         <div className="sub-title">Now exploring</div>
-        <div className="section-title">
-          {info.icon} {info.label}
-        </div>
+        <div className="section-title">{info.label}</div>
       </div>
 
       <div className="section-head">

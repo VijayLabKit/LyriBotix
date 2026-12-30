@@ -9,6 +9,33 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 from app import database
+from ml.taste_engine import split_artists, normalize_genre_language
+
+POSITIVE_EVENTS = {
+    "song_liked", "song_played", "song_completed", "song_listened",
+    "song_replayed", "song_added_to_playlist", "search_then_play",
+}
+
+
+def _positive_acts(extended, interactions):
+    return [a for a in list(extended) + list(interactions) if a.get("event_type") in POSITIVE_EVENTS]
+
+
+def _genre_of(act):
+    genre, _lang = normalize_genre_language(act.get("genre"), act.get("language") or (act.get("extra") or {}).get("language"))
+    return genre
+
+
+def _language_of(act):
+    _genre, lang = normalize_genre_language(act.get("genre"), act.get("language") or (act.get("extra") or {}).get("language"))
+    return lang
+
+
+def _artist_units(acts):
+    units = []
+    for a in acts:
+        units.extend(x.lower() for x in split_artists(a.get("artist")))
+    return units
 
 
 def _get_db():
@@ -73,10 +100,12 @@ async def get_dashboard_stats(user_id: str):
     )
 
     all_acts = extended + interactions
-    mood_counter = Counter(a.get("mood") for a in all_acts if a.get("mood"))
+    pos = _positive_acts(extended, interactions)
+    mood_counter = Counter(a.get("mood") for a in pos if a.get("mood"))
     mood_counter.update(m.get("mood") for m in mood_docs if m.get("mood"))
-    genre_counter = Counter(a.get("genre") for a in all_acts if a.get("genre"))
-    artist_counter = Counter(a.get("artist") for a in all_acts if a.get("artist"))
+    genre_counter = Counter(_genre_of(a) for a in pos if _genre_of(a))
+    artist_counter = Counter(_artist_units(pos))
+    language_counter = Counter(_language_of(a) for a in pos if _language_of(a))
 
     extended_plays = [
         e for e in extended
@@ -102,12 +131,14 @@ async def get_dashboard_stats(user_id: str):
         "playlists_count": playlists_count,
         "total_songs_played": len(extended_plays) + len(basic_plays),
         "total_listening_minutes": round(listen_seconds / 60, 1),
-        "unique_artists": len({a.get("artist") for a in all_acts if a.get("artist")}),
-        "unique_genres": len({a.get("genre") for a in all_acts if a.get("genre")}),
+        "unique_artists": len(set(_artist_units(pos))),
+        "unique_genres": len({_genre_of(a) for a in pos if _genre_of(a)}),
+        "unique_languages": len({_language_of(a) for a in pos if _language_of(a)}),
         "streak_days": _compute_streak(activity_dates),
         "most_common_mood": mood_counter.most_common(1)[0][0] if mood_counter else None,
         "favorite_genre": genre_counter.most_common(1)[0][0] if genre_counter else None,
-        "favorite_artist": artist_counter.most_common(1)[0][0] if artist_counter else None,
+        "favorite_artist": artist_counter.most_common(1)[0][0].title() if artist_counter else None,
+        "favorite_language": language_counter.most_common(1)[0][0] if language_counter else None,
     }
 
 
@@ -153,12 +184,14 @@ async def get_user_insights(user_id: str):
     extended = await db.user_interactions_extended.find({"user_id": user_id}).to_list(length=1000)
     mood_history = await db.mood_history.find({"user_id": user_id}).to_list(length=500)
     all_acts = extended + interactions
+    pos = _positive_acts(extended, interactions)
 
-    mood_counter = Counter(i.get("mood") for i in all_acts if i.get("mood"))
+    mood_counter = Counter(i.get("mood") for i in pos if i.get("mood"))
     mood_counter.update(m.get("mood") for m in mood_history if m.get("mood"))
 
-    genre_counter = Counter(i.get("genre") for i in all_acts if i.get("genre"))
-    artist_counter = Counter(i.get("artist") for i in all_acts if i.get("artist"))
+    genre_counter = Counter(_genre_of(i) for i in pos if _genre_of(i))
+    artist_counter = Counter(_artist_units(pos))
+    language_counter = Counter(_language_of(i) for i in pos if _language_of(i))
 
     total_likes = await db.user_liked_songs.count_documents({"user_id": user_id})
     if not total_likes:
@@ -196,7 +229,9 @@ async def get_user_insights(user_id: str):
         "insight": insight,
         "total_likes": total_likes,
         "total_skips": total_skips,
+        "favorite_language": language_counter.most_common(1)[0][0] if language_counter else None,
         "top_moods": [{"name": k, "count": v} for k, v in mood_counter.most_common(5)],
         "top_genres": [{"name": k, "count": v} for k, v in genre_counter.most_common(5)],
-        "top_artists": [{"name": k, "count": v} for k, v in artist_counter.most_common(5)],
+        "top_artists": [{"name": k.title(), "count": v} for k, v in artist_counter.most_common(5)],
+        "top_languages": [{"name": k, "count": v} for k, v in language_counter.most_common(5)],
     }

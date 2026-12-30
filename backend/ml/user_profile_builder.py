@@ -60,6 +60,13 @@ from ml.learning_engine import (
     ewma,
     wilson_score_lower_bound,
 )
+from ml.taste_engine import split_artists, normalize_genre_language
+
+POSITIVE_EVENTS = {
+    "song_liked", "song_played", "song_completed", "song_listened",
+    "song_replayed", "song_added_to_playlist", "search_then_play",
+}
+MIN_TRAIT_SAMPLES = 10
 
 logger = logging.getLogger("lyribotix.ml.dna")
 
@@ -185,16 +192,44 @@ def _compute_listening_depth(extended: List[Dict], all_interactions: List[Dict])
     return min(100.0, (likes / plays) * 200)
 
 
-def _compute_mood_volatility(mood_history: List[Dict]) -> float:
+def _positive_genres(all_interactions: List[Dict]) -> List[str]:
+    genres: List[str] = []
+    for i in all_interactions:
+        if i.get("event_type") not in POSITIVE_EVENTS:
+            continue
+        genre, _lang = normalize_genre_language(i.get("genre"), i.get("language"))
+        if genre:
+            genres.append(genre.lower())
+    return genres
+
+
+def _positive_artists(all_interactions: List[Dict]) -> List[str]:
+    artists: List[str] = []
+    for i in all_interactions:
+        if i.get("event_type") not in POSITIVE_EVENTS:
+            continue
+        for artist in split_artists(i.get("artist")):
+            artists.append(artist.lower())
+    return artists
+
+
+def _collect_moods(mood_history: List[Dict], all_interactions: Optional[List[Dict]] = None) -> List[str]:
+    moods = [str(m.get("mood")).lower() for m in mood_history if m.get("mood")]
+    for i in all_interactions or []:
+        if i.get("event_type") not in POSITIVE_EVENTS:
+            continue
+        mood = i.get("mood") or i.get("mood_tag")
+        if mood:
+            moods.append(str(mood).lower())
+    return moods
+
+
+def _compute_mood_volatility(mood_history: List[Dict], all_interactions: Optional[List[Dict]] = None) -> float:
     """
     Shannon Entropy of mood distribution, normalized to [0, 100].
-
-    H(X) = -Σ p(x) log₂(p(x))
-    H_norm = H(X) / log₂(n)  ∈ [0, 1]
-
-    High entropy (many different moods) → high score.
+    Includes moods from listening events as well as mood history.
     """
-    moods = [m.get("mood") for m in mood_history if m.get("mood")]
+    moods = _collect_moods(mood_history, all_interactions)
     if len(moods) < 3:
         return 0.0
 
@@ -207,12 +242,7 @@ def _compute_genre_diversity(all_interactions: List[Dict]) -> float:
     """
     Shannon Entropy of genre distribution from positive interactions.
     """
-    genres = [
-        (i.get("genre") or "").lower()
-        for i in all_interactions
-        if i.get("genre")
-        and i.get("event_type") in ("song_liked", "song_played", "song_completed")
-    ]
+    genres = _positive_genres(all_interactions)
     if not genres:
         return 0.0
 
@@ -228,18 +258,13 @@ def _compute_discovery_appetite(all_interactions: List[Dict]) -> float:
     High ratio = always listening to new artists (explorer).
     Low ratio = listening to same artists (loyal).
     """
-    artists = [
-        (i.get("artist") or "").lower()
-        for i in all_interactions
-        if i.get("artist")
-        and i.get("event_type") in ("song_liked", "song_played", "song_completed")
-    ]
+    artists = _positive_artists(all_interactions)
     if not artists:
         return 0.0
 
     unique_artists = len(set(artists))
     ratio = unique_artists / len(artists)
-    return min(100.0, ratio * 150)
+    return round(min(100.0, ratio * 100), 1)
 
 
 def _compute_loyalty_index(all_interactions: List[Dict]) -> float:
@@ -251,12 +276,7 @@ def _compute_loyalty_index(all_interactions: List[Dict]) -> float:
 
     loyalty = (1 - Gini) × 100
     """
-    artists = [
-        (i.get("artist") or "").lower()
-        for i in all_interactions
-        if i.get("artist")
-        and i.get("event_type") in ("song_liked", "song_played", "song_completed")
-    ]
+    artists = _positive_artists(all_interactions)
     if not artists:
         return 0.0
 
@@ -374,9 +394,35 @@ async def build_music_dna(user_id: str) -> Dict[str, Any]:
         return _empty_dna(user_id)
 
     # Compute each dimension from real data + algorithms
+    genre_values = _positive_genres(all_interactions)
+    artist_values = _positive_artists(all_interactions)
+    mood_values = _collect_moods(mood_history, all_interactions)
+    play_count = len(artist_values)
+
+    sample_sizes = {
+        "listening_depth": sum(1 for i in extended if i.get("completion_rate") is not None) or play_count,
+        "mood_volatility": len(mood_values),
+        "genre_diversity": len(genre_values),
+        "discovery_appetite": play_count,
+        "loyalty_index": play_count,
+        "time_patterns": len(all_interactions),
+        "engagement_intensity": len(all_interactions),
+        "curator_score": sum(1 for i in all_interactions if "playlist" in str(i.get("event_type", ""))),
+    }
+    has_data_map = {
+        "listening_depth": sample_sizes["listening_depth"] >= 3,
+        "mood_volatility": len(mood_values) >= 3 and len(set(mood_values)) >= 2,
+        "genre_diversity": len(genre_values) >= 3 and len(set(genre_values)) >= 2,
+        "discovery_appetite": play_count >= MIN_TRAIT_SAMPLES,
+        "loyalty_index": play_count >= MIN_TRAIT_SAMPLES,
+        "time_patterns": len(all_interactions) >= 5,
+        "engagement_intensity": len(all_interactions) >= 3,
+        "curator_score": sample_sizes["curator_score"] >= 1,
+    }
+
     scores = {
         "listening_depth": _compute_listening_depth(extended, all_interactions),
-        "mood_volatility": _compute_mood_volatility(mood_history),
+        "mood_volatility": _compute_mood_volatility(mood_history, all_interactions),
         "genre_diversity": _compute_genre_diversity(all_interactions),
         "discovery_appetite": _compute_discovery_appetite(all_interactions),
         "loyalty_index": _compute_loyalty_index(all_interactions),
@@ -384,10 +430,12 @@ async def build_music_dna(user_id: str) -> Dict[str, Any]:
         "engagement_intensity": _compute_engagement_intensity(all_interactions),
         "curator_score": _compute_curator_score(all_interactions),
     }
+    scores = {
+        k: round(v, 1) if has_data_map.get(k, True) else 0.0
+        for k, v in scores.items()
+    }
 
-    scores = {k: round(v, 1) for k, v in scores.items()}
-
-    # Build display list with algorithm info
+    # Build display list with algorithm info + honest sample flags
     dna_display = sorted(
         [
             {
@@ -396,28 +444,21 @@ async def build_music_dna(user_id: str) -> Dict[str, Any]:
                 "description": DNA_DIMENSIONS[key]["description"],
                 "algorithm": DNA_DIMENSIONS[key]["algorithm"],
                 "score": scores[key],
+                "has_data": bool(has_data_map.get(key, True)),
+                "sample_size": int(sample_sizes.get(key, 0)),
             }
             for key in DNA_DIMENSIONS
         ],
-        key=lambda x: x["score"],
+        key=lambda x: (x["has_data"], x["score"]),
         reverse=True,
     )
 
-    dominant = dna_display[0] if dna_display else {"label": "Discovering", "score": 0}
+    with_data = [d for d in dna_display if d.get("has_data")]
+    dominant = with_data[0] if with_data else {"label": "Discovering", "score": 0}
 
-    # Top genres/artists from interactions
-    genre_counter = Counter(
-        (i.get("genre") or "").lower()
-        for i in all_interactions
-        if i.get("genre")
-        and i.get("event_type") in ("song_liked", "song_played", "song_completed")
-    )
-    artist_counter = Counter(
-        (i.get("artist") or "")
-        for i in all_interactions
-        if i.get("artist")
-        and i.get("event_type") in ("song_liked", "song_played", "song_completed")
-    )
+    # Top genres/artists from interactions (split artists, language excluded from genre)
+    genre_counter = Counter(_positive_genres(all_interactions))
+    artist_counter = Counter(_positive_artists(all_interactions))
 
     # Load Bayesian data from taste profile for enrichment
     taste = await db.user_taste_profile.find_one({"user_id": user_id})
@@ -438,8 +479,8 @@ async def build_music_dna(user_id: str) -> Dict[str, Any]:
         "dna_display": dna_display,
         "dominant_trait": dominant["label"],
         "dominant_score": dominant["score"],
-        "top_genres": [g for g, _ in genre_counter.most_common(5) if g],
-        "top_artists": [a for a, _ in artist_counter.most_common(5) if a],
+        "top_genres": [g.title() for g, _ in genre_counter.most_common(5) if g],
+        "top_artists": [a.title() for a, _ in artist_counter.most_common(5) if a],
         "bayesian_genre_summary": bayesian_summary,
         "total_interactions": len(all_interactions),
         "mood_sessions": len(mood_history),
@@ -496,6 +537,10 @@ async def get_music_dna(user_id: str) -> Dict[str, Any]:
     cached = await db.music_dna.find_one({"user_id": user_id})
     if cached:
         cached.pop("_id", None)
+        # Older cached DNA lacks honest sample flags; rebuild it once.
+        display = cached.get("dna_display") or []
+        if any("has_data" not in (item or {}) for item in display):
+            return await build_music_dna(user_id)
         updated_at = cached.get("updated_at")
         age = None
         if isinstance(updated_at, datetime):
@@ -961,6 +1006,8 @@ def _empty_dna(user_id: str) -> Dict[str, Any]:
             "description": DNA_DIMENSIONS[key]["description"],
             "algorithm": DNA_DIMENSIONS[key]["algorithm"],
             "score": 0.0,
+            "has_data": False,
+            "sample_size": 0,
         }
         for key in DNA_DIMENSIONS
     ]

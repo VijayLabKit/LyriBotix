@@ -24,6 +24,7 @@ const METRICS = [
   { key: "total_chat_messages", label: "Chat messages", icon: MessageCircle },
   { key: "total_interactions", label: "Music interactions", icon: Activity },
   { key: "total_mood_sessions", label: "Mood sessions", icon: Activity },
+  { key: "total_taste_profiles", label: "Learned tastes", icon: Activity },
 ];
 
 function formatDate(value) {

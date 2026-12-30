@@ -3,6 +3,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { login, signup } from "../api";
 import { useApp } from "../hooks/useApp";
 import AuthCollage from "../components/AuthCollage";
+import { LyriBotixLogo } from "../components/LyriBotixLogo";
 
 export default function AuthScreen() {
   const { onAuth } = useApp();
@@ -53,7 +54,7 @@ export default function AuthScreen() {
       <AuthCollage />
 
       <div className="auth-body">
-        <div className="wordmark">LYRIBOTIX</div>
+        <LyriBotixLogo size="lg" showSub={false} />
         <h1 className="auth-title">
           {isSignUp ? "Create your account" : "Sign in to your music"}
         </h1>

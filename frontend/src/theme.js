@@ -1,56 +1,59 @@
 /**
- * LyriBotix — Flat Design Tokens
- * Solid surfaces, Inter typography, 8px spacing grid.
+ * LyriBotix — Design Tokens
+ * Single source of truth for brand colours and spacing.
  */
 
 export const THEME = {
-  // Solid surfaces
-  bg: "#1C252B",
-  surface: "#232F36",
-  input: "#263238",
-
-  // Accents
-  accent: "#7B71EE",
-  volume: "#E5AC6F",
-
-  // Text
-  textPrimary: "#FFFFFF",
-  textSecondary: "#8A979F",
-
-  // Category tile palette
-  categories: ["#9B1FE0", "#FFC043", "#008ED8", "#A82B47", "#05898A", "#DF653D"],
-
-  // Typography
+  bg: "#110E18",
+  surface: "#181C2E",
+  raised: "#222842",
+  input: "#222842",
+  primary: "#2E50A3",
+  accent: "#44BAED",
+  highlight: "#ADDEF5",
+  textPrimary: "#F4F7FB",
+  textSecondary: "#9AA6C0",
+  border: "#2A3354",
+  focus: "#44BAED",
+  volume: "#44BAED",
   font: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
   wordmarkFont: "'Syne', 'Inter', sans-serif",
-
-  // Radii
-  radius: "4px",
+  radius: "8px",
+  radiusSmall: "4px",
   radiusPanel: "16px",
   radiusRound: "9999px",
+  space: { 1: "4px", 2: "8px", 3: "12px", 4: "16px", 5: "24px", 6: "32px", 7: "48px" },
 };
 
-export const CATEGORY_COLORS = THEME.categories;
+// Subtle surfaces with one accent; no bright category blocks.
+export const CATEGORY_COLORS = [
+  "#1E2A45",
+  "#20304A",
+  "#1B3147",
+  "#21344E",
+  "#1D2C40",
+  "#24314F",
+];
 
 export const MOOD_COLORS = {
-  calm: { color: "#008ED8", label: "Calm", icon: "🌊" },
-  happy: { color: "#FFC043", label: "Happy", icon: "✨" },
-  sad: { color: "#A82B47", label: "Sad", icon: "🌧️" },
-  energetic: { color: "#DF653D", label: "Energetic", icon: "⚡" },
-  romantic: { color: "#9B1FE0", label: "Romantic", icon: "💖" },
-  angry: { color: "#A82B47", label: "Intense", icon: "🔥" },
-  focused: { color: "#05898A", label: "Focused", icon: "🧠" },
-  relaxed: { color: "#05898A", label: "Relaxed", icon: "🌙" },
-  motivated: { color: "#DF653D", label: "Motivated", icon: "🚀" },
-  stressed: { color: "#9B1FE0", label: "Stressed", icon: "🌿" },
+  calm: { color: "#1B3147", label: "Calm", tint: "#44BAED" },
+  happy: { color: "#1E2A45", label: "Happy", tint: "#ADDEF5" },
+  sad: { color: "#20304A", label: "Sad", tint: "#7FB6DA" },
+  energetic: { color: "#21344E", label: "Energetic", tint: "#44BAED" },
+  romantic: { color: "#1D2C40", label: "Romantic", tint: "#9CC9E8" },
+  angry: { color: "#20304A", label: "Intense", tint: "#6FA8D6" },
+  focused: { color: "#1B3147", label: "Focused", tint: "#44BAED" },
+  relaxed: { color: "#1E2A45", label: "Relaxed", tint: "#ADDEF5" },
+  motivated: { color: "#21344E", label: "Motivated", tint: "#44BAED" },
+  stressed: { color: "#1D2C40", label: "Stressed", tint: "#9CC9E8" },
 };
 
 export const CHART_COLORS = [
-  THEME.accent,
-  "#9B1FE0",
-  "#FFC043",
-  "#008ED8",
-  "#A82B47",
-  "#05898A",
-  "#DF653D",
+  "#44BAED",
+  "#2E50A3",
+  "#7FB6DA",
+  "#ADDEF5",
+  "#3A6BC4",
+  "#5D7A9E",
+  "#9AA6C0",
 ];

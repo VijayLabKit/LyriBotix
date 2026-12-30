@@ -23,10 +23,10 @@ import { EmptyState, ErrorState } from "../components/StateViews";
 import { firstDefined, formatNumber, humanizeKey, toChartData } from "../utils/data";
 
 const TOOLTIP_STYLE = {
-  background: "#263238",
-  border: "none",
-  borderRadius: 4,
-  color: "#FFFFFF",
+  background: THEME.raised,
+  border: `1px solid ${THEME.border}`,
+  borderRadius: 8,
+  color: THEME.textPrimary,
   fontSize: 12,
 };
 
@@ -264,7 +264,7 @@ export default function AnalyticsScreen() {
               <div className="chart-box">
                 <ResponsiveContainer>
                   <BarChart data={activity} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
-                    <CartesianGrid stroke="#2b373e" vertical={false} />
+                    <CartesianGrid stroke={THEME.border} vertical={false} />
                     <XAxis dataKey="name" tick={AXIS_TICK} tickLine={false} axisLine={false} interval="preserveStartEnd" />
                     <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} allowDecimals={false} />
                     <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
@@ -276,7 +276,7 @@ export default function AnalyticsScreen() {
           )}
 
           {genres.length > 0 && (
-            <div className="chart-card">
+            <div className="chart-card span-6">
               <h3>Top Genres</h3>
               <div className="chart-box-sm">
                 <ResponsiveContainer>
@@ -285,7 +285,7 @@ export default function AnalyticsScreen() {
                     layout="vertical"
                     margin={{ top: 4, right: 16, left: 8, bottom: 0 }}
                   >
-                    <CartesianGrid stroke="#2b373e" horizontal={false} />
+                    <CartesianGrid stroke={THEME.border} horizontal={false} />
                     <XAxis type="number" tick={AXIS_TICK} tickLine={false} axisLine={false} allowDecimals={false} />
                     <YAxis type="category" dataKey="name" width={84} tick={AXIS_TICK} tickLine={false} axisLine={false} />
                     <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
@@ -301,7 +301,7 @@ export default function AnalyticsScreen() {
           )}
 
           {moods.length > 0 && (
-            <div className="chart-card">
+            <div className="chart-card span-6">
               <h3>Mood Distribution</h3>
               <div className="mood-chart-layout">
                 <div className="mood-chart">

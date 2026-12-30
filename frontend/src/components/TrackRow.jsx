@@ -1,4 +1,4 @@
-import { Heart, Plus } from "lucide-react";
+import { Heart, ListPlus, Plus, SkipForward } from "lucide-react";
 import AlbumArt from "./AlbumArt";
 import MoodBadge from "./MoodBadge";
 import TrackMenu from "./TrackMenu";
@@ -8,7 +8,7 @@ import { songId } from "../utils/song";
 
 export default function TrackRow({ song, index, list, showMood = false, menuItems = [], onPlay }) {
   const { isLiked, toggleLike, setAddToPlaylistTrack } = useApp();
-  const { currentSong, playTrack } = usePlayer();
+  const { currentSong, playTrack, playNext, addToQueue } = usePlayer();
   const id = songId(song);
   const active = currentSong && (currentSong.id || currentSong.song_id) === id;
   const liked = isLiked(song);
@@ -23,6 +23,16 @@ export default function TrackRow({ song, index, list, showMood = false, menuItem
       label: liked ? "Remove from Liked Songs" : "Like this song",
       icon: Heart,
       onClick: () => toggleLike(song),
+    },
+    {
+      label: "Play next",
+      icon: SkipForward,
+      onClick: () => playNext(song),
+    },
+    {
+      label: "Add to queue",
+      icon: ListPlus,
+      onClick: () => addToQueue(song),
     },
     {
       label: "Add to Playlist",
@@ -60,7 +70,7 @@ export default function TrackRow({ song, index, list, showMood = false, menuItem
             toggleLike(song);
           }}
         >
-          <Heart size={18} color={liked ? "var(--accent)" : "var(--text-secondary)"} fill={liked ? "var(--accent)" : "none"} />
+          <Heart size={18} color={liked ? "var(--accent-bright)" : "var(--text-secondary)"} fill={liked ? "var(--accent-bright)" : "none"} />
         </button>
         <TrackMenu items={items} label={`More options for ${song.title}`} />
       </div>

@@ -32,6 +32,11 @@ from ml.mood_correlation_engine import (
 )
 from ml.chat_interest_analyzer import analyze_chat_interests
 from ml.search_tracker import get_search_patterns
+from ml.taste_engine import (
+    recommend_for_user,
+    get_taste_profile_v2,
+    save_taste_snapshot,
+)
 
 logger = logging.getLogger("lyribotix.ml")
 router = APIRouter()
@@ -45,6 +50,12 @@ async def _enrich_dna_for_ui(user_id: str, dna: dict) -> dict:
         return dna
 
     from app import database
+    from ml.taste_engine import split_artists, normalize_genre_language
+
+    pos_types = {
+        "song_liked", "song_played", "song_completed", "song_listened",
+        "song_replayed", "song_added_to_playlist", "search_then_play",
+    }
 
     db = database.db
     out = dict(dna)
@@ -90,20 +101,24 @@ async def _enrich_dna_for_ui(user_id: str, dna: dict) -> dict:
             ).sort("created_at", -1).to_list(length=500)
             liked_count = await db.user_liked_songs.count_documents({"user_id": user_id})
 
-            positive_events = {
-                "song_played", "song_completed", "song_liked",
-                "song_added_to_playlist", "chat_interest",
-            }
             all_acts = extended + interactions
 
-            genre_counter = Counter(
-                a.get("genre") for a in all_acts
-                if a.get("genre") and a.get("event_type") in positive_events
-            )
-            artist_counter = Counter(
-                a.get("artist") for a in all_acts
-                if a.get("artist") and a.get("event_type") in positive_events
-            )
+            genre_counter = Counter()
+            artist_counter = Counter()
+            language_counter = Counter()
+            for a in all_acts:
+                if a.get("event_type") not in pos_types:
+                    continue
+                g, l = normalize_genre_language(
+                    a.get("genre"),
+                    a.get("language") or (a.get("extra") or {}).get("language"),
+                )
+                if g:
+                    genre_counter[g] += 1
+                if l:
+                    language_counter[l] += 1
+                for artist in split_artists(a.get("artist")):
+                    artist_counter[artist.title()] += 1
             mood_counter = Counter(
                 (m.get("mood") or "").lower() for m in mood_docs if m.get("mood")
             )
@@ -129,6 +144,13 @@ async def _enrich_dna_for_ui(user_id: str, dna: dict) -> dict:
             basic_plays = [
                 i for i in interactions if i.get("event_type") == "song_played"
             ]
+
+            from ml.taste_engine import split_artists, normalize_genre_language
+
+            pos_types = {
+                "song_liked", "song_played", "song_completed", "song_listened",
+                "song_replayed", "song_added_to_playlist", "search_then_play",
+            }
             listen_seconds = 0.0
             for e in extended:
                 if e.get("listen_time_seconds"):
@@ -140,21 +162,26 @@ async def _enrich_dna_for_ui(user_id: str, dna: dict) -> dict:
                 "total_songs_played": len(plays) + len(basic_plays),
                 "total_listening_minutes": round(listen_seconds / 60, 1),
                 "unique_artists": len({
-                    a.get("artist") for a in all_acts if a.get("artist")
+                    artist for a in all_acts if a.get("event_type") in pos_types
+                    for artist in split_artists(a.get("artist"))
                 }),
-                "unique_genres": len({
-                    a.get("genre") for a in all_acts if a.get("genre")
-                }),
+                "unique_genres": len(genre_counter),
+                "unique_languages": len(language_counter),
+                "favorite_language": language_counter.most_common(1)[0][0] if language_counter else None,
                 "liked_songs": liked_count,
                 "diversity_score": dna.get("scores", {}).get("genre_diversity", 0),
             }
         except Exception:
             logger.warning("DNA enrichment failed for user %s", user_id, exc_info=True)
+            language_counter = Counter()
 
     out["stats"] = stats
     out["genre_distribution"] = genres_chart
     out["artist_distribution"] = artists_chart
     out["mood_distribution"] = moods_chart
+    out["language_distribution"] = [
+        {"name": k, "count": v} for k, v in language_counter.most_common(6)
+    ] if db is not None else []
     return out
 
 
@@ -228,6 +255,7 @@ async def track_extended_interaction_route(
         artist=payload.artist,
         genre=payload.genre,
         mood=payload.mood,
+        language=payload.language,
         completion_rate=payload.completion_rate,
         listen_time_seconds=payload.listen_time_seconds,
         session_id=payload.session_id,
@@ -240,6 +268,13 @@ async def track_extended_interaction_route(
             "album": payload.album,
         },
     )
+
+    if payload.event_type in (
+        "song_played", "song_listened", "song_completed", "song_replayed",
+        "song_skipped", "song_liked", "song_added_to_playlist", "search_then_play",
+    ):
+        profile = await get_taste_profile_v2(user_id)
+        await save_taste_snapshot(user_id, profile)
 
     return {"status": "recorded", "event": payload.event_type}
 
@@ -277,6 +312,85 @@ async def get_taste_profile_route(current_user=Depends(get_current_user)):
     """
     user_id = str(current_user["_id"])
     return await get_taste_profile(user_id)
+
+
+def _seed_from_query(
+    seed_id: Optional[str] = None,
+    seed_title: Optional[str] = None,
+    seed_artist: Optional[str] = None,
+    seed_genre: Optional[str] = None,
+    seed_language: Optional[str] = None,
+    seed_mood: Optional[str] = None,
+) -> Optional[dict]:
+    if not any([seed_id, seed_title, seed_artist, seed_genre, seed_language, seed_mood]):
+        return None
+    return {
+        "id": seed_id,
+        "title": seed_title,
+        "artist": seed_artist,
+        "genre": seed_genre,
+        "language": seed_language,
+        "mood_tag": seed_mood,
+    }
+
+
+@router.get("/taste-profile-v2")
+async def taste_profile_v2(current_user=Depends(get_current_user)):
+    """Learned weighted artists, genres, languages and moods."""
+    return await get_taste_profile_v2(str(current_user["_id"]))
+
+
+@router.get("/for-you")
+async def for_you(
+    limit: int = Query(12, ge=1, le=30),
+    current_user=Depends(get_current_user),
+):
+    """Personalised 'Recommended for you' from the real catalogue."""
+    return await recommend_for_user(str(current_user["_id"]), limit=limit)
+
+
+@router.get("/queue")
+async def queue_recommendations(
+    limit: int = Query(8, ge=1, le=30),
+    seed_id: Optional[str] = None,
+    seed_title: Optional[str] = None,
+    seed_artist: Optional[str] = None,
+    seed_genre: Optional[str] = None,
+    seed_language: Optional[str] = None,
+    seed_mood: Optional[str] = None,
+    current_user=Depends(get_current_user),
+):
+    """Tracks related to the current/seed song, for queue autofill."""
+    seed = _seed_from_query(seed_id, seed_title, seed_artist, seed_genre, seed_language, seed_mood)
+    return await recommend_for_user(str(current_user["_id"]), limit=limit, seed_song=seed)
+
+
+@router.get("/because-you-listened")
+async def because_you_listened(
+    limit: int = Query(8, ge=1, le=30),
+    artist: Optional[str] = None,
+    title: Optional[str] = None,
+    current_user=Depends(get_current_user),
+):
+    """'Because you listened to X' row. Uses explicit artist or last listened track."""
+    user_id = str(current_user["_id"])
+    profile = await get_taste_profile_v2(user_id)
+    seed_artist = artist or profile.get("last_artist")
+    seed_title = title or profile.get("last_title") or seed_artist
+    seed_song = None
+    if seed_artist:
+        seed_song = {
+            "artist": seed_artist,
+            "title": seed_title,
+            "language": None if artist else profile.get("last_language"),
+            "genre": None,
+        }
+    result = await recommend_for_user(user_id, limit=limit, seed_song=seed_song)
+    return {
+        "title": f"Because you listened to {seed_artist}" if seed_artist else "Recommended for you",
+        "seed_artist": seed_artist,
+        "songs": result["songs"],
+    }
 
 
 @router.get("/chat-interests")

@@ -51,6 +51,7 @@ class AdminOverview(BaseModel):
     total_chat_messages: int = 0
     total_interactions: int = 0
     total_mood_sessions: int = 0
+    total_taste_profiles: int = 0
 
 
 class AdminUserOut(BaseModel):
@@ -92,6 +93,7 @@ class SongOut(BaseModel):
     duration: Optional[str] = None
     duration_seconds: Optional[int] = None
     genre: Optional[str] = None
+    language: Optional[str] = None
     mood_tag: Optional[str] = None
     tags: List[str] = []
     source: Optional[str] = "saavn"
@@ -169,6 +171,7 @@ class ExtendedInteractionRequest(BaseModel):
     song_title: Optional[str] = None
     artist: Optional[str] = None
     genre: Optional[str] = None
+    language: Optional[str] = None
     mood: Optional[str] = None
     tags: Optional[List[str]] = None
     completion_rate: Optional[float] = None   # 0.0 to 1.0
@@ -198,6 +201,7 @@ class AddSongToPlaylistRequest(BaseModel):
     title: str
     artist: str
     genre: Optional[str] = None
+    language: Optional[str] = None
     mood_tag: Optional[str] = None
     image_url: Optional[str] = None
     preview_url: Optional[str] = None
@@ -222,6 +226,7 @@ class LovedSongRequest(BaseModel):
     artist: Optional[str] = None
     album: Optional[str] = None
     genre: Optional[str] = None
+    language: Optional[str] = None
     mood_tag: Optional[str] = None
     image_url: Optional[str] = None
     preview_url: Optional[str] = None
@@ -246,6 +251,8 @@ class DashboardStats(BaseModel):
     total_listening_minutes: float = 0.0
     unique_artists: int = 0
     unique_genres: int = 0
+    unique_languages: int = 0
+    favorite_language: Optional[str] = None
     streak_days: int = 0
     most_common_mood: Optional[str] = None
     favorite_genre: Optional[str] = None
@@ -269,6 +276,8 @@ class UserInsights(BaseModel):
     top_moods: List[dict[str, Any]] = []
     top_genres: List[dict[str, Any]] = []
     top_artists: List[dict[str, Any]] = []
+    top_languages: List[dict[str, Any]] = []
+    favorite_language: Optional[str] = None
 
 
 # ─── ML / Music DNA ──────────────────────────────────────────────────────────
@@ -278,6 +287,8 @@ class DNADimension(BaseModel):
     label: str
     description: Optional[str] = None
     score: float
+    has_data: bool = True
+    sample_size: int = 0
 
 
 class MusicDNAOut(BaseModel):

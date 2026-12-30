@@ -13,15 +13,15 @@ import {
 } from "recharts";
 import { RefreshCw } from "lucide-react";
 import { getMusicDNA, getMusicProfile } from "../api";
-import { CATEGORY_COLORS, CHART_COLORS, THEME } from "../theme";
+import { CHART_COLORS, THEME } from "../theme";
 import { EmptyState, ErrorState } from "../components/StateViews";
 import { firstDefined, toChartData, formatNumber } from "../utils/data";
 
 const TOOLTIP_STYLE = {
-  background: "#263238",
-  border: "none",
-  borderRadius: 4,
-  color: "#FFFFFF",
+  background: THEME.raised,
+  border: `1px solid ${THEME.border}`,
+  borderRadius: 8,
+  color: THEME.textPrimary,
   fontSize: 12,
 };
 
@@ -45,6 +45,25 @@ function findNumber(root, keys) {
   return null;
 }
 
+function normalizeTraits(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  return list
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
+      const name = item.name || item.label || item.key;
+      const value = Number(item.value ?? item.score ?? 0);
+      if (!name || !Number.isFinite(value)) return null;
+      return {
+        name,
+        value,
+        hasData: item.has_data !== false,
+        sampleSize: Number(item.sample_size ?? 0),
+        description: item.description || "",
+      };
+    })
+    .filter(Boolean);
+}
+
 export default function MusicDnaScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -57,10 +76,8 @@ export default function MusicDnaScreen() {
       getMusicDNA(refresh),
       getMusicProfile(),
     ]);
-    const nextDna = dnaRes.status === "fulfilled" ? dnaRes.value : null;
-    const nextProfile = profileRes.status === "fulfilled" ? profileRes.value : null;
-    setDna(nextDna);
-    setProfile(nextProfile);
+    setDna(dnaRes.status === "fulfilled" ? dnaRes.value : null);
+    setProfile(profileRes.status === "fulfilled" ? profileRes.value : null);
     if (dnaRes.status === "rejected" && profileRes.status === "rejected") {
       setError(dnaRes.reason?.message || "Could not load your Music DNA.");
     } else {
@@ -99,70 +116,27 @@ export default function MusicDnaScreen() {
   const merged = { ...(profileRoot || {}), ...(dnaRoot || {}) };
   const statsRoot = firstDefined(merged.stats, merged.overview, merged.listening_stats) || merged;
 
-  const summary = firstDefined(
-    merged.summary,
-    merged.description,
-    merged.dna_summary,
-    merged.overview_text,
-    merged.bio
-  );
-  const archetype = firstDefined(
-    merged.archetype,
-    merged.persona,
-    merged.dna_type,
-    merged.music_persona,
-    merged.type
-  );
+  const summary = firstDefined(merged.summary, merged.description, merged.dna_summary, merged.overview_text, merged.bio);
+  const archetype = firstDefined(merged.archetype, merged.persona, merged.dna_type, merged.music_persona, merged.type);
 
   const genres = toChartData(
-    firstDefined(
-      merged.genre_distribution,
-      merged.top_genres,
-      merged.genres,
-      merged.favorite_genres,
-      merged.genre_distribution,
-      profileRoot?.top_genres,
-      profileRoot?.genres
-    ),
+    firstDefined(merged.genre_distribution, merged.top_genres, merged.genres, merged.favorite_genres, profileRoot?.top_genres),
     "Genre"
   ).slice(0, 8);
 
   const moods = toChartData(
-    firstDefined(
-      merged.mood_distribution,
-      merged.top_moods,
-      merged.moods,
-      merged.mood_distribution,
-      merged.mood_profile,
-      profileRoot?.top_moods,
-      profileRoot?.moods
-    ),
+    firstDefined(merged.mood_distribution, merged.top_moods, merged.moods, merged.mood_profile, profileRoot?.top_moods),
     "Mood"
   ).slice(0, 8);
 
   const artists = toChartData(
-    firstDefined(
-      merged.artist_distribution,
-      merged.top_artists,
-      merged.artists,
-      merged.favorite_artists,
-      profileRoot?.top_artists,
-      profileRoot?.artists
-    ),
+    firstDefined(merged.artist_distribution, merged.top_artists, merged.artists, merged.favorite_artists, profileRoot?.top_artists),
     "Artist"
   ).slice(0, 6);
 
-  const traits = toChartData(
-    firstDefined(
-      merged.traits,
-      merged.dna_display,
-      merged.personality,
-      merged.dimensions,
-      merged.characteristics,
-      merged.attributes
-    ),
-    "Trait"
-  ).slice(0, 6);
+  const traits = normalizeTraits(
+    firstDefined(merged.dna_display, merged.traits, merged.personality, merged.dimensions, merged.characteristics, merged.attributes)
+  ).slice(0, 8);
 
   const stats = STAT_SOURCES.map(([label, keys]) => ({
     label,
@@ -170,15 +144,10 @@ export default function MusicDnaScreen() {
   })).filter((s) => s.value !== null);
 
   const hasContent =
-    Boolean(summary) ||
-    Boolean(archetype) ||
-    stats.length > 0 ||
-    genres.length > 0 ||
-    moods.length > 0 ||
-    artists.length > 0 ||
-    traits.length > 0;
+    Boolean(summary) || Boolean(archetype) || stats.length > 0 || genres.length > 0 ||
+    moods.length > 0 || artists.length > 0 || traits.length > 0;
 
-  const traitMax = Math.max(1, ...traits.map((t) => t.value));
+  const traitMax = Math.max(1, ...traits.map((t) => (t.hasData ? t.value : 0)));
 
   return (
     <div className="dashboard">
@@ -196,7 +165,7 @@ export default function MusicDnaScreen() {
       </div>
 
       {loading ? (
-        <div aria-label="Loading Music DNA" role="status">
+        <div aria-label="Loading Music DNA" role="status" className="dashboard">
           <div className="skeleton skeleton-hero" />
           <div className="stat-grid">
             {Array.from({ length: 4 }).map((_, i) => (
@@ -216,9 +185,7 @@ export default function MusicDnaScreen() {
         <>
           {(archetype || summary) && (
             <div className="panel dna-hero">
-              {archetype && (
-                <div className="sub-title on-accent-sub">Your listening persona</div>
-              )}
+              {archetype && <div className="sub-title on-accent-sub">Your listening persona</div>}
               {archetype && <div className="section-title">{String(archetype)}</div>}
               {summary && <p className="dna-summary">{String(summary)}</p>}
             </div>
@@ -236,35 +203,69 @@ export default function MusicDnaScreen() {
           )}
 
           {traits.length > 0 && (
-            <div className="chart-card">
+            <div className="chart-card span-6">
               <h3>Taste Traits</h3>
-              {traits.map((trait, i) => (
+              {traits.map((trait) => (
                 <div key={trait.name} className="trait-row">
                   <div className="trait-row-head">
                     <span>{trait.name}</span>
-                    <span className="sub-title">{Math.round(trait.value)}</span>
+                    {trait.hasData ? (
+                      <span className="sub-title">{Math.round(trait.value)}</span>
+                    ) : (
+                      <span className="trait-unavailable">Not enough data yet</span>
+                    )}
                   </div>
-                  <div className="trait-bar">
-                    <div
-                      className="trait-bar-fill"
-                      style={{
-                        width: `${Math.min(100, Math.max(4, (trait.value / traitMax) * 100))}%`,
-                        background: CATEGORY_COLORS[i % CATEGORY_COLORS.length],
-                      }}
-                    />
-                  </div>
+                  {trait.hasData ? (
+                    <div className="trait-bar">
+                      <div
+                        className="trait-bar-fill"
+                        style={{ width: `${Math.min(100, Math.max(4, (trait.value / traitMax) * 100))}%` }}
+                      />
+                    </div>
+                  ) : (
+                    <div className="trait-bar" aria-hidden="true" />
+                  )}
                 </div>
               ))}
             </div>
           )}
 
+          {moods.length > 0 && (
+            <div className="chart-card span-6">
+              <h3>Mood Profile</h3>
+              <div className="mood-chart-layout">
+                <div className="mood-chart">
+                  <ResponsiveContainer>
+                    <PieChart>
+                      <Pie data={moods} dataKey="value" nameKey="name" innerRadius={46} outerRadius={80} paddingAngle={2} stroke="none">
+                        {moods.map((entry, i) => (
+                          <Cell key={entry.name} fill={CHART_COLORS[i % CHART_COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip contentStyle={TOOLTIP_STYLE} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="mood-legend">
+                  {moods.map((mood, i) => (
+                    <div key={mood.name} className="mood-legend-row">
+                      <span className="mood-swatch" style={{ background: CHART_COLORS[i % CHART_COLORS.length] }} />
+                      <span className="mood-legend-name">{mood.name}</span>
+                      <span className="sub-title">{formatNumber(mood.value)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {genres.length > 0 && (
-            <div className="chart-card chart-wide">
+            <div className="chart-card span-6">
               <h3>Top Genres</h3>
               <div className="chart-box">
                 <ResponsiveContainer>
                   <BarChart data={genres} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
-                    <CartesianGrid stroke="#2b373e" vertical={false} />
+                    <CartesianGrid stroke={THEME.border} vertical={false} />
                     <XAxis dataKey="name" tick={AXIS_TICK} tickLine={false} axisLine={false} interval={0} />
                     <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} allowDecimals={false} />
                     <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
@@ -279,58 +280,13 @@ export default function MusicDnaScreen() {
             </div>
           )}
 
-          {moods.length > 0 && (
-            <div className="chart-card chart-wide">
-              <h3>Mood Profile</h3>
-              <div className="mood-chart-layout">
-                <div className="mood-chart">
-                  <ResponsiveContainer>
-                    <PieChart>
-                      <Pie
-                        data={moods}
-                        dataKey="value"
-                        nameKey="name"
-                        innerRadius={46}
-                        outerRadius={80}
-                        paddingAngle={2}
-                        stroke="none"
-                      >
-                        {moods.map((entry, i) => (
-                          <Cell key={entry.name} fill={CHART_COLORS[i % CHART_COLORS.length]} />
-                        ))}
-                      </Pie>
-                      <Tooltip contentStyle={TOOLTIP_STYLE} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-                <div className="mood-legend">
-                  {moods.map((mood, i) => (
-                    <div key={mood.name} className="mood-legend-row">
-                      <span
-                        className="mood-swatch"
-                        style={{ background: CHART_COLORS[i % CHART_COLORS.length] }}
-                      />
-                      <span className="mood-legend-name">{mood.name}</span>
-                      <span className="sub-title">{formatNumber(mood.value)}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
           {artists.length > 0 && (
-            <div className="chart-card">
+            <div className="chart-card span-6">
               <h3>Top Artists</h3>
               <div className="track-list">
                 {artists.map((artist, i) => (
                   <div key={artist.name} className="artist-row">
-                    <span
-                      className="sub-title artist-rank"
-                      style={{ color: CATEGORY_COLORS[i % CATEGORY_COLORS.length] }}
-                    >
-                      {i + 1}
-                    </span>
+                    <span className="sub-title artist-rank">{i + 1}</span>
                     <span className="row-title artist-name">{artist.name}</span>
                     <span className="sub-title">{formatNumber(artist.value)}</span>
                   </div>

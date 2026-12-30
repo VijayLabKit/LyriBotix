@@ -4,32 +4,41 @@
  */
 
 :root {
-  --bg: #1C252B;
-  --surface: #232F36;
-  --input: #263238;
-  --accent: #7B71EE;
-  --volume: #E5AC6F;
-  --text-primary: #FFFFFF;
-  --text-secondary: #8A979F;
+  --bg: #110E18;
+  --surface: #181C2E;
+  --raised: #222842;
+  --input: #222842;
+  --border: #2A3354;
+  --primary: #2E50A3;
+  --accent: #2E50A3;
+  --accent-bright: #44BAED;
+  --highlight: #ADDEF5;
+  --volume: #44BAED;
+  --text-primary: #F4F7FB;
+  --text-secondary: #9AA6C0;
 
-  --cat-1: #9B1FE0;
-  --cat-2: #FFC043;
-  --cat-3: #008ED8;
-  --cat-4: #A82B47;
-  --cat-5: #05898A;
-  --cat-6: #DF653D;
+  --cat-1: #1E2A45;
+  --cat-2: #20304A;
+  --cat-3: #1B3147;
+  --cat-4: #21344E;
+  --cat-5: #1D2C40;
+  --cat-6: #24314F;
 
-  --r: 4px;
+  --r: 8px;
+  --r-sm: 4px;
   --r-panel: 16px;
   --r-round: 9999px;
 
   --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-wordmark: "Syne", "Inter", sans-serif;
 
-  --space-1: 8px;
-  --space-2: 16px;
-  --space-3: 24px;
-  --space-4: 32px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
 
   --sidebar-w: 216px;
   --rail-w: 72px;
@@ -94,8 +103,9 @@ input::placeholder {
 
 input:focus-visible,
 button:focus-visible,
-[role="button"]:focus-visible {
-  outline: 2px solid var(--accent);
+[role="button"]:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent-bright);
   outline-offset: 2px;
 }
 
@@ -196,7 +206,7 @@ p {
 /* Scrollbars */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #39474f transparent;
+  scrollbar-color: var(--border) transparent;
 }
 
 ::-webkit-scrollbar {
@@ -209,7 +219,7 @@ p {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #39474f;
+  background: var(--border);
   border-radius: var(--r-round);
 }
 
@@ -221,7 +231,7 @@ input[type="range"] {
   height: 4px;
   padding: 0;
   border-radius: var(--r-round);
-  background: #39474f;
+  background: var(--border);
   cursor: pointer;
 }
 

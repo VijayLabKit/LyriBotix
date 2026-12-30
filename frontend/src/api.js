@@ -153,6 +153,22 @@ export async function getMoodMixPlaylists() {
   return apiRequest("/music/mood-mix");
 }
 
+export async function getTrendingTracks(limit = 12) {
+  return apiRequest(`/music/trending?limit=${limit}`);
+}
+
+export async function getTop50Tracks() {
+  return apiRequest("/music/top50?limit=50");
+}
+
+export async function getMoodMixes() {
+  return apiRequest("/music/mood-mixes");
+}
+
+export async function getAmbientTracks(limit = 12) {
+  return apiRequest(`/music/ambient?limit=${limit}`);
+}
+
 // ── Interactions & Feedback ───────────────────────────────────────────────────
 
 export async function trackInteraction(payload) {
@@ -307,6 +323,37 @@ export async function getMoodCorrelations(mood = null) {
 
 export async function getPreferenceProfile() {
   return apiRequest("/ml/preference-profile");
+}
+
+// ── Learning / queue / rows ───────────────────────────────────────────────────
+export async function getForYou(limit = 12) {
+  return apiRequest(`/ml/for-you?limit=${limit}`);
+}
+
+export async function getBecauseYouListened(limit = 8) {
+  return apiRequest(`/ml/because-you-listened?limit=${limit}`);
+}
+
+export async function getQueueRecommendations(seed = {}, limit = 8) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (seed.id) params.set("seed_id", String(seed.id));
+  if (seed.title) params.set("seed_title", seed.title);
+  if (seed.artist) params.set("seed_artist", seed.artist);
+  if (seed.genre) params.set("seed_genre", seed.genre);
+  if (seed.language) params.set("seed_language", seed.language);
+  if (seed.mood_tag || seed.mood) params.set("seed_mood", seed.mood_tag || seed.mood);
+  return apiRequest(`/ml/queue?${params.toString()}`);
+}
+
+export async function getTasteProfileV2() {
+  return apiRequest("/ml/taste-profile-v2");
+}
+
+export async function logMusicEvent(payload) {
+  return apiRequest("/ml/interaction", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }
 
 // ── Admin ─────────────────────────────────────────────────────────────────────

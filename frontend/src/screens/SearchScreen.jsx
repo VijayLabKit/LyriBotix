@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import { Search, X } from "lucide-react";
 import { searchMusic } from "../api";
 import { useApp } from "../hooks/useApp";
+import { usePlayer } from "../hooks/usePlayer";
 import { extractList } from "../utils/song";
 import AlbumArt from "../components/AlbumArt";
 import TrackRow from "../components/TrackRow";
 import { EmptyState, ErrorState, SkeletonRows } from "../components/StateViews";
 
 export default function SearchScreen() {
+  const { playTrack } = usePlayer();
   const {
     searchQuery,
     setSearchQuery,
@@ -132,7 +134,14 @@ export default function SearchScreen() {
           ) : visibleResults.length ? (
             <div className="track-list">
               {visibleResults.map((song, i) => (
-                <TrackRow key={song.id || i} song={song} index={i} list={visibleResults} showMood />
+                <TrackRow
+                  key={song.id || i}
+                  song={song}
+                  index={i}
+                  list={[song]}
+                  showMood
+                  onPlay={(s) => playTrack(s, [s], { source: "search", searchQuery })}
+                />
               ))}
             </div>
           ) : (

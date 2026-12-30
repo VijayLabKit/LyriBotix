@@ -1,16 +1,29 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PlayerContext } from "../hooks/usePlayer";
+import { getQueueRecommendations, logMusicEvent } from "../api";
+import {
+  addToManualQueue,
+  appendAutofill,
+  buildQueue,
+  getUpNext,
+  pickNext,
+  previousFromHistory,
+  removeFromManualQueue,
+  trackId,
+} from "../utils/queue";
 
 function getSrc(song) {
   return song?.audio_url || song?.preview_url || song?.audio || "";
 }
 
 export default function PlayerProvider({ children, onTrackPlayed }) {
-  // Single <audio> element mounted once for the entire app lifetime.
   const audioRef = useRef(null);
   const [currentSong, setCurrentSong] = useState(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [queue, setQueue] = useState([]);
+  const [manualQueue, setManualQueue] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [autofillLoading, setAutofillLoading] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolumeState] = useState(() => {
@@ -19,7 +32,27 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
   });
   const [muted, setMuted] = useState(false);
   const [shuffle, setShuffle] = useState(false);
-  const [repeat, setRepeat] = useState("off"); // "off" | "all" | "one"
+  const [repeat, setRepeat] = useState("off");
+
+  // Refs keep async callbacks (next / autofill / logging) on fresh values.
+  const queueRef = useRef([]);
+  const manualRef = useRef([]);
+  const historyRef = useRef([]);
+  const currentRef = useRef(null);
+  const timeRef = useRef(0);
+  const durationRef = useRef(0);
+  const shuffleRef = useRef(false);
+  const repeatRef = useRef("off");
+  const completedRef = useRef(false);
+  const autofillRef = useRef(false);
+
+  useEffect(() => { queueRef.current = queue; }, [queue]);
+  useEffect(() => { manualRef.current = manualQueue; }, [manualQueue]);
+  useEffect(() => { historyRef.current = history; }, [history]);
+  useEffect(() => { shuffleRef.current = shuffle; }, [shuffle]);
+  useEffect(() => { repeatRef.current = repeat; }, [repeat]);
+  useEffect(() => { timeRef.current = currentTime; }, [currentTime]);
+  useEffect(() => { durationRef.current = duration; }, [duration]);
 
   useEffect(() => {
     if (audioRef.current) {
@@ -42,74 +75,213 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
 
   const toggleMute = useCallback(() => setMuted((m) => !m), []);
 
-  const playTrack = useCallback(
-    (song, trackList = null) => {
-      if (!song) return;
-      setCurrentTime(0);
-      setDuration(Number(song.duration || song.duration_seconds) || 0);
-      setCurrentSong(song);
-      setIsPlaying(Boolean(getSrc(song)));
-      if (Array.isArray(trackList) && trackList.length > 0) {
-        setQueue(trackList);
-      } else {
-        setQueue((prev) => {
-          const id = song.id || song.song_id;
-          if (!prev.some((s) => (s.id || s.song_id) === id)) {
-            return [...prev, song];
-          }
-          return prev;
-        });
+  // ── Event logging ──────────────────────────────────────────────────────────
+  const logEvent = useCallback((eventType, song, extra = {}) => {
+    if (!song) return;
+    const dur = Number(song.duration_seconds ?? song.duration) || undefined;
+    logMusicEvent({
+      event_type: eventType,
+      song_id: trackId(song),
+      song_title: song.title || song.name || null,
+      artist: song.artist || song.artist_name || null,
+      genre: song.genre || null,
+      language: song.language || null,
+      mood: song.mood_tag || song.mood || null,
+      tags: Array.isArray(song.tags) ? song.tags : null,
+      image_url: song.image || song.image_url || null,
+      audio_url: song.audio_url || song.preview_url || null,
+      album: song.album || null,
+      duration_seconds: dur || null,
+      ...extra,
+    })
+      .then(() => {
+        window.dispatchEvent(new Event("lyribotix:taste-updated"));
+      })
+      .catch(() => {
+        // Playback must never stop because an analytics call failed.
+      });
+  }, []);
+
+  const flushListen = useCallback((reason) => {
+    const song = currentRef.current;
+    if (!song) return;
+    const seconds = Math.round(timeRef.current || 0);
+    const total = durationRef.current || Number(song.duration_seconds || song.duration) || 0;
+    if (seconds >= 1) {
+      logEvent("song_listened", song, {
+        listen_time_seconds: seconds,
+        completion_rate: total > 0 ? Math.min(1, seconds / total) : undefined,
+      });
+    }
+    // Skip = moved away before 30 seconds, unless the track finished naturally.
+    if (reason === "skip" && !completedRef.current && seconds < 30) {
+      logEvent("song_skipped", song, { listen_time_seconds: seconds });
+    }
+  }, [logEvent]);
+
+  // ── Queue autofill from the recommendation engine ─────────────────────────
+  const autofill = useCallback(async (song) => {
+    if (!song || autofillRef.current) return;
+    autofillRef.current = true;
+    setAutofillLoading(true);
+    try {
+      const res = await getQueueRecommendations(song, 10);
+      const songs = Array.isArray(res?.songs) ? res.songs : [];
+      if (songs.length) {
+        const next = appendAutofill(queueRef.current, songs, 30);
+        queueRef.current = next;
+        setQueue(next);
       }
-      onTrackPlayed?.(song);
+    } catch {
+      // No network: keep the existing queue.
+    } finally {
+      autofillRef.current = false;
+      setAutofillLoading(false);
+    }
+  }, []);
+
+  // ── Track switching ────────────────────────────────────────────────────────
+  const beginSong = useCallback((song, { pushHistory = true, source = "default", searchQuery = "", logPlay = true } = {}) => {
+    const previous = currentRef.current;
+    if (pushHistory && previous && trackId(previous) !== trackId(song)) {
+      const nextHistory = [...historyRef.current, previous].slice(-100);
+      historyRef.current = nextHistory;
+      setHistory(nextHistory);
+    }
+    completedRef.current = false;
+    timeRef.current = 0;
+    setCurrentTime(0);
+    setDuration(Number(song.duration_seconds ?? song.duration) || 0);
+    currentRef.current = song;
+    setCurrentSong(song);
+    setIsPlaying(Boolean(getSrc(song)));
+    if (logPlay) {
+      if (source === "search") {
+        logEvent("search_then_play", song, { search_query: searchQuery || null });
+      }
+      logEvent("song_played", song, {
+        search_query: source === "search" ? searchQuery || null : null,
+      });
+    }
+    onTrackPlayed?.(song);
+    // Always top up the queue with related recommendations.
+    autofill(song);
+  }, [autofill, logEvent, onTrackPlayed]);
+
+  const playTrack = useCallback(
+    (song, trackList = null, options = {}) => {
+      if (!song) return;
+      const current = currentRef.current;
+      if (current && trackId(current) === trackId(song)) {
+        // Replaying the same track: restart and log a replay event.
+        logEvent("song_replayed", song, { listen_time_seconds: Math.round(timeRef.current || 0) });
+        completedRef.current = false;
+        setCurrentTime(0);
+        const audio = audioRef.current;
+        if (audio) {
+          try { audio.currentTime = 0; } catch { /* ignore */ }
+          if (getSrc(song)) {
+            audio.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
+          }
+        }
+        return;
+      }
+      flushListen("skip");
+      const nextQueue = buildQueue(song, trackList, options.source || "default");
+      queueRef.current = nextQueue;
+      setQueue(nextQueue);
+      beginSong(song, {
+        pushHistory: true,
+        source: options.source || "default",
+        searchQuery: options.searchQuery || "",
+      });
     },
-    [onTrackPlayed]
+    [beginSong, flushListen, logEvent]
+  );
+
+  const playFromQueue = useCallback(
+    (song) => {
+      if (!song) return;
+      const current = currentRef.current;
+      if (current && trackId(current) === trackId(song)) return;
+      flushListen("skip");
+      // Remove it from the manual queue if it lives there.
+      const nextManual = removeFromManualQueue(manualRef.current, song);
+      manualRef.current = nextManual;
+      setManualQueue(nextManual);
+      beginSong(song, { pushHistory: true });
+    },
+    [beginSong, flushListen]
   );
 
   const next = useCallback(
-    (options = {}) => {
+    async (options = {}) => {
       const auto = Boolean(options?.auto);
-      if (!queue.length) return;
-      const id = currentSong?.id || currentSong?.song_id;
-      const index = queue.findIndex((s) => (s.id || s.song_id) === id);
+      const current = currentRef.current;
+      if (!current) return;
 
-      if (shuffle && queue.length > 1) {
-        // Pick a random other track from the displayed list.
-        let pick = index;
-        for (let i = 0; i < 8 && pick === index; i += 1) {
-          pick = Math.floor(Math.random() * queue.length);
-        }
-        if (pick === index) pick = (index + 1) % queue.length;
-        playTrack(queue[pick]);
+      let result = pickNext({
+        queue: queueRef.current,
+        currentId: trackId(current),
+        manualQueue: manualRef.current,
+        shuffle: shuffleRef.current,
+        repeat: repeatRef.current,
+        auto,
+      });
+
+      // End of queue: fetch related recommendations and continue.
+      if (!result.song && auto) {
+        await autofill(current);
+        result = pickNext({
+          queue: queueRef.current,
+          currentId: trackId(current),
+          manualQueue: manualRef.current,
+          shuffle: shuffleRef.current,
+          repeat: repeatRef.current,
+          auto,
+        });
+      }
+
+      if (result.manualQueue !== manualRef.current) {
+        manualRef.current = result.manualQueue;
+        setManualQueue(result.manualQueue);
+      }
+
+      if (!result.song) {
+        if (auto) setIsPlaying(false);
         return;
       }
 
-      if (index >= 0 && index < queue.length - 1) {
-        playTrack(queue[index + 1]);
-      } else if (!auto || repeat === "all") {
-        // Manual next always wraps; auto-advance only wraps when repeating all.
-        playTrack(queue[0]);
-      } else {
-        setIsPlaying(false);
-      }
+      flushListen("skip");
+      beginSong(result.song, { pushHistory: true });
     },
-    [queue, currentSong, playTrack, shuffle, repeat]
+    [autofill, beginSong, flushListen]
   );
 
   const handleEnded = useCallback(() => {
     const audio = audioRef.current;
-    if (repeat === "one" && currentSong) {
+    const song = currentRef.current;
+    if (repeatRef.current === "one" && song) {
+      logEvent("song_replayed", song, { completion_rate: 1 });
+      completedRef.current = false;
       setCurrentTime(0);
-      if (audio && getSrc(currentSong)) {
-        audio.currentTime = 0;
-        audio
-          .play()
-          .then(() => setIsPlaying(true))
-          .catch(() => setIsPlaying(false));
+      if (audio) {
+        try { audio.currentTime = 0; } catch { /* ignore */ }
+        if (getSrc(song)) {
+          audio.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
+        }
       }
       return;
     }
+    completedRef.current = true;
+    if (song) {
+      logEvent("song_completed", song, {
+        completion_rate: 1,
+        listen_time_seconds: Math.round(durationRef.current || Number(song.duration_seconds || song.duration) || 0),
+      });
+    }
     next({ auto: true });
-  }, [repeat, currentSong, next]);
+  }, [logEvent, next]);
 
   const toggleShuffle = useCallback(() => setShuffle((value) => !value), []);
   const cycleRepeat = useCallback(
@@ -118,38 +290,86 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
   );
 
   const previous = useCallback(() => {
-    if (!queue.length) return;
-    if (audioRef.current && audioRef.current.currentTime > 3) {
-      audioRef.current.currentTime = 0;
+    const audio = audioRef.current;
+    if (audio && audio.currentTime > 3) {
+      audio.currentTime = 0;
+      timeRef.current = 0;
       setCurrentTime(0);
       return;
     }
-    const id = currentSong?.id || currentSong?.song_id;
-    const index = queue.findIndex((s) => (s.id || s.song_id) === id);
-    const target = index > 0 ? queue[index - 1] : queue[queue.length - 1];
-    if (target) playTrack(target);
-  }, [queue, currentSong, playTrack]);
+    const current = currentRef.current;
+    if (!current) return;
+    // Previous follows real listening history, not the queue list.
+    const { song, history: nextHistory } = previousFromHistory(historyRef.current, trackId(current));
+    if (!song) {
+      if (audio) {
+        try { audio.currentTime = 0; } catch { /* ignore */ }
+        setCurrentTime(0);
+      }
+      return;
+    }
+    historyRef.current = nextHistory;
+    setHistory(nextHistory);
+    flushListen("silent");
+    beginSong(song, { pushHistory: false });
+  }, [beginSong, flushListen]);
 
   const togglePlay = useCallback(() => {
     const audio = audioRef.current;
-    if (!audio || !currentSong || !getSrc(currentSong)) return;
+    const song = currentRef.current;
+    if (!audio || !song || !getSrc(song)) return;
     if (isPlaying) {
       audio.pause();
       setIsPlaying(false);
+      const seconds = Math.round(timeRef.current || 0);
+      if (seconds >= 1) logEvent("song_listened", song, { listen_time_seconds: seconds });
     } else {
       audio
         .play()
         .then(() => setIsPlaying(true))
         .catch(() => setIsPlaying(false));
     }
-  }, [isPlaying, currentSong]);
+  }, [isPlaying, logEvent]);
 
   const seek = useCallback((seconds) => {
     const audio = audioRef.current;
     if (!audio) return;
     const capped = Math.min(Math.max(0, Number(seconds) || 0), audio.duration || Number(seconds) || 0);
     audio.currentTime = capped;
+    timeRef.current = capped;
     setCurrentTime(capped);
+  }, []);
+
+  const addToQueue = useCallback((song) => {
+    if (!song) return;
+    const nextManual = addToManualQueue(manualRef.current, song, "add");
+    manualRef.current = nextManual;
+    setManualQueue(nextManual);
+  }, []);
+
+  const playNext = useCallback((song) => {
+    if (!song) return;
+    const nextManual = addToManualQueue(manualRef.current, song, "next");
+    manualRef.current = nextManual;
+    setManualQueue(nextManual);
+  }, []);
+
+  const removeFromQueue = useCallback((song) => {
+    if (!song) return;
+    const id = trackId(song);
+    const nextManual = removeFromManualQueue(manualRef.current, song);
+    manualRef.current = nextManual;
+    setManualQueue(nextManual);
+    if (!nextManual.some((s) => trackId(s) === id)) {
+      const nextQueue = queueRef.current.filter((s) => trackId(s) !== id);
+      queueRef.current = nextQueue;
+      setQueue(nextQueue);
+    }
+  }, []);
+
+  const clearQueue = useCallback(() => {
+    manualRef.current = [];
+    setManualQueue([]);
   }, []);
 
   // Keep Media Session handlers pointing at the latest queue / shuffle state.
@@ -204,7 +424,6 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
         // Media Session unsupported or restricted
       }
     }
-    // volume/muted are synced by their own effect; queue is read via callbacks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSong]);
 
@@ -241,10 +460,33 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [volume, togglePlay, toggleMute, setVolume, next, previous]);
 
+  // Log listen time when the app is closed or refreshed mid-track.
+  useEffect(() => {
+    const flush = () => flushListen("silent");
+    window.addEventListener("pagehide", flush);
+    return () => window.removeEventListener("pagehide", flush);
+  }, [flushListen]);
+
+  const currentId = trackId(currentSong);
+  const upNext = useMemo(
+    () => getUpNext(queue, currentId, manualQueue, 5),
+    [queue, currentId, manualQueue]
+  );
+
+  // Up Next must never be empty: top it up from recommendations when needed.
+  useEffect(() => {
+    if (!currentSong || upNext.length > 0 || autofillLoading) return;
+    autofill(currentSong);
+  }, [currentSong, upNext.length, autofillLoading, autofill]);
+
   const value = {
     currentSong,
     isPlaying,
     queue,
+    manualQueue,
+    history,
+    upNext,
+    autofillLoading,
     currentTime,
     duration,
     volume,
@@ -252,6 +494,11 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
     shuffle,
     repeat,
     playTrack,
+    playFromQueue,
+    addToQueue,
+    playNext,
+    removeFromQueue,
+    clearQueue,
     togglePlay,
     next,
     previous,
@@ -269,10 +516,14 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
         ref={audioRef}
         preload="metadata"
         onTimeUpdate={() => {
-          if (audioRef.current) setCurrentTime(audioRef.current.currentTime);
+          if (audioRef.current) {
+            timeRef.current = audioRef.current.currentTime;
+            setCurrentTime(audioRef.current.currentTime);
+          }
         }}
         onLoadedMetadata={() => {
           if (audioRef.current && Number.isFinite(audioRef.current.duration)) {
+            durationRef.current = audioRef.current.duration;
             setDuration(audioRef.current.duration);
           }
         }}

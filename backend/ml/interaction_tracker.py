@@ -25,13 +25,16 @@ logger = logging.getLogger("lyribotix.ml.tracker")
 
 EXTENDED_EVENT_WEIGHTS = {
     "song_played":                +3,
+    "song_listened":              +4,
     "song_completed":             +8,
+    "song_replayed":              +6,
     "song_liked":                 +10,
     "song_disliked":              -12,
     "song_skipped":               -5,
     "early_skip":                 -8,
     "song_added_to_playlist":     +12,
     "song_removed_from_playlist": -4,
+    "search_then_play":           +4,
     "search_performed":           +3,
     "mood_detected":              +1,
 }
@@ -54,6 +57,7 @@ async def record_extended_interaction(
     artist: Optional[str] = None,
     genre: Optional[str] = None,
     mood: Optional[str] = None,
+    language: Optional[str] = None,
     completion_rate: Optional[float] = None,
     listen_time_seconds: Optional[int] = None,
     session_id: Optional[str] = None,
@@ -103,6 +107,7 @@ async def record_extended_interaction(
         "song_title": song_title,
         "artist": artist,
         "genre": genre,
+        "language": language,
         "mood": mood,
         "weight": weight,
         "completion_rate": completion_rate,
@@ -110,8 +115,9 @@ async def record_extended_interaction(
         "session_id": session_id,
         "search_query": search_query,
         "tags": tags or [],
-        "extra": extra or {},
+        "extra": {**(extra or {}), **({"language": language} if language else {})},
         "timestamp": datetime.now(timezone.utc),
+        "timestamp_ms": int(datetime.now(timezone.utc).timestamp() * 1000),
     }
 
     try:

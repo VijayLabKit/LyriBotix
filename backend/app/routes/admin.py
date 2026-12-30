@@ -58,6 +58,7 @@ async def admin_overview(
         total_chat_messages=await db.chat_history.count_documents({"role": "user"}),
         total_interactions=await db.user_interactions_extended.count_documents({}),
         total_mood_sessions=await db.mood_history.count_documents({}),
+        total_taste_profiles=await db.taste_profiles_v2.count_documents({}),
     )
 
 

@@ -8,7 +8,10 @@ GET /music/mood-mix                   — Curated mood-based playlists
 GET /music/popular                    — Trending tracks
 """
 
+import asyncio
 import logging
+from collections import defaultdict
+from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
@@ -113,6 +116,150 @@ async def popular_tracks(
 ):
     """Get trending tracks. Public so the sign-in screen can show artwork."""
     return await get_popular_tracks(limit=limit)
+
+
+async def _play_aggregate(half_life_days: Optional[float] = None) -> list[dict]:
+    """Aggregate real song plays across all users, newest plays weigh more."""
+    from app import database
+
+    db = database.db
+    if db is None:
+        return []
+    play_events = {
+        "song_played", "song_listened", "song_completed",
+        "song_replayed", "search_then_play",
+    }
+    now = datetime.now(timezone.utc)
+    scores: dict[str, float] = defaultdict(float)
+    songs: dict[str, dict] = {}
+    try:
+        docs = await db.user_interactions_extended.find(
+            {"event_type": {"$in": list(play_events)}, "song_id": {"$nin": [None, ""]}}
+        ).sort("timestamp", -1).to_list(length=5000)
+    except Exception:
+        logger.warning("Could not aggregate plays", exc_info=True)
+        return []
+
+    for doc in docs:
+        sid = str(doc.get("song_id") or "")
+        if not sid:
+            continue
+        weight = 1.0
+        if half_life_days:
+            ts = doc.get("timestamp")
+            if isinstance(ts, datetime):
+                if ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=timezone.utc)
+                age_days = max(0.0, (now - ts).total_seconds() / 86400.0)
+                weight = 0.5 ** (age_days / half_life_days)
+        scores[sid] += weight
+        if sid not in songs:
+            extra = doc.get("extra") or {}
+            songs[sid] = {
+                "id": sid,
+                "title": doc.get("song_title") or "Untitled Track",
+                "artist": doc.get("artist") or "Unknown Artist",
+                "album": extra.get("album") or "",
+                "duration_seconds": extra.get("duration_seconds") or 180,
+                "duration": None,
+                "genre": doc.get("genre"),
+                "language": doc.get("language") or extra.get("language"),
+                "mood_tag": doc.get("mood"),
+                "audio_url": extra.get("audio_url") or "",
+                "preview_url": extra.get("audio_url") or "",
+                "image": extra.get("image_url") or "",
+                "image_url": extra.get("image_url") or "",
+                "source": "saavn",
+                "score": round(scores[sid], 4),
+            }
+    ordered = sorted(songs.values(), key=lambda s: scores[s["id"]], reverse=True)
+    for song in ordered:
+        song["duration"] = None
+    return ordered
+
+
+async def _fill_with_catalogue(primary: list[dict], limit: int) -> list[dict]:
+    """Top up with real catalogue tracks when play history is short."""
+    result = list(primary)
+    seen = {s["id"] for s in result}
+    if len(result) < limit:
+        try:
+            filler = await get_popular_tracks(limit=limit)
+        except Exception:
+            filler = []
+        for song in filler:
+            sid = str(song.get("id") or "")
+            if sid and sid not in seen:
+                seen.add(sid)
+                result.append(song)
+            if len(result) >= limit:
+                break
+    return result[:limit]
+
+
+@router.get("/trending", response_model=list[SongOut])
+async def trending_tracks(limit: int = Query(12, ge=1, le=50)):
+    """Most played tracks recently across all users, weighted to newer plays."""
+    ordered = await _play_aggregate(half_life_days=7.0)
+    return await _fill_with_catalogue(ordered, limit)
+
+
+@router.get("/top50", response_model=list[SongOut])
+async def top50_tracks(limit: int = Query(50, ge=1, le=50)):
+    """Top 50 most played tracks across all users."""
+    ordered = await _play_aggregate(half_life_days=None)
+    return await _fill_with_catalogue(ordered, limit)
+
+
+@router.get("/ambient", response_model=list[SongOut])
+async def ambient_tracks(limit: int = Query(12, ge=1, le=30)):
+    """Real catalogue tracks tagged ambient, calm or instrumental."""
+    queries = ["ambient instrumental", "calm instrumental music", "relaxing ambient chill", "lofi instrumental" ]
+    results = await asyncio.gather(
+        *[search_tracks(q, limit=limit) for q in queries],
+        return_exceptions=True,
+    )
+    keywords = ("ambient", "calm", "instrumental", "lofi", "lo-fi", "chill", "relax", "acoustic")
+    matched: list[dict] = []
+    fallback: list[dict] = []
+    seen = set()
+    for res in results:
+        if not isinstance(res, list):
+            continue
+        for song in res:
+            sid = str(song.get("id") or "")
+            if not sid or sid in seen:
+                continue
+            seen.add(sid)
+            fallback.append(song)
+            haystack = " ".join(str(song.get(k) or "") for k in ("title", "album", "genre", "mood_tag")).lower()
+            haystack += " " + " ".join(str(t).lower() for t in (song.get("tags") or []))
+            if any(word in haystack for word in keywords):
+                song["genre"] = song.get("genre") or "Ambient"
+                song["mood_tag"] = song.get("mood_tag") or "calm"
+                matched.append(song)
+    pool = matched if matched else fallback
+    return pool[:limit]
+
+
+@router.get("/mood-mixes")
+async def mood_mixes(current_user=Depends(get_current_user)):
+    """Playable mixes grouped by mood from the real catalogue."""
+    from app.services.saavn_service import get_recommendations_by_mood
+
+    moods = [
+        ("calm", "Calm"), ("happy", "Happy"), ("romantic", "Romantic"),
+        ("energetic", "Energetic"), ("focused", "Focused"), ("sad", "Sad"),
+    ]
+    results = await asyncio.gather(
+        *[get_recommendations_by_mood(mood, limit=5) for mood, _ in moods],
+        return_exceptions=True,
+    )
+    mixes = []
+    for (mood, label), res in zip(moods, results):
+        if isinstance(res, list) and res:
+            mixes.append({"mood": mood, "label": label, "tracks": res})
+    return {"mixes": mixes}
 
 
 @router.get("/mood-mix")

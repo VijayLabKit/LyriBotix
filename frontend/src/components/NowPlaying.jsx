@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   ChevronDown,
   Heart,
+  ListPlus,
   Pause,
   Play,
   Plus,
@@ -24,6 +25,7 @@ import MoodBadge from "./MoodBadge";
 import RangeSlider from "./RangeSlider";
 import TrackMenu from "./TrackMenu";
 import LyricsPanel from "./LyricsPanel";
+import NowPlayingDetails from "./NowPlayingDetails";
 
 const REPEAT_LABELS = { off: "Repeat off", all: "Repeat all", one: "Repeat one" };
 
@@ -45,6 +47,8 @@ export default function NowPlaying() {
     toggleMute,
     toggleShuffle,
     cycleRepeat,
+    playNext,
+    addToQueue,
   } = usePlayer();
   const { nowPlayingOpen, setNowPlayingOpen, isLiked, toggleLike, setAddToPlaylistTrack, navigate } = useApp();
   const [lyricsOpen, setLyricsOpen] = useState(false);
@@ -78,6 +82,16 @@ export default function NowPlaying() {
       label: liked ? "Remove from Liked Songs" : "Like this song",
       icon: Heart,
       onClick: () => toggleLike(currentSong),
+    },
+    {
+      label: "Play next",
+      icon: SkipForward,
+      onClick: () => playNext(currentSong),
+    },
+    {
+      label: "Add to queue",
+      icon: ListPlus,
+      onClick: () => addToQueue(currentSong),
     },
     {
       label: "Add to Playlist",
@@ -174,6 +188,8 @@ export default function NowPlaying() {
             />
           </div>
         </div>
+
+        <NowPlayingDetails />
       </section>
 
       {lyricsOpen && (
