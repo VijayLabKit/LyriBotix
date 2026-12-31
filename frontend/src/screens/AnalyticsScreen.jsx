@@ -415,7 +415,7 @@ export default function AnalyticsScreen() {
               <div className="insights-list">
                 {insights.map((insight) => (
                   <div key={insight.id} className="insight-row">
-                    <Lightbulb size={16} color="var(--volume)" className="insight-icon" />
+                    <Lightbulb size={16} color="var(--accent-bright)" className="insight-icon" />
                     <span className="insight-text">{insight.text}</span>
                   </div>
                 ))}

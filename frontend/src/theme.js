@@ -15,7 +15,6 @@ export const THEME = {
   textSecondary: "#9AA6C0",
   border: "#2A3354",
   focus: "#44BAED",
-  volume: "#44BAED",
   font: "'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
   wordmarkFont: "'Syne', 'Montserrat', sans-serif",
   monoFont: "'Source Code Pro', ui-monospace, monospace",

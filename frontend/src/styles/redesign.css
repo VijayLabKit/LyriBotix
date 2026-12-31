@@ -1245,6 +1245,12 @@ input[type="search"]:focus {
   text-align: center;
 }
 
+.search-load-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+
 .recent-search-list {
   background: var(--surface);
   border: 1px solid var(--border);

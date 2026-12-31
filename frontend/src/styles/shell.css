@@ -354,26 +354,13 @@
   pointer-events: none;
 }
 
-.range-fill.volume-fill {
-  background: var(--volume);
-}
-
 /* The native track is transparent so the flat fill underneath shows through. */
-.range-input,
-.range-input.volume-range {
+.range-input {
   position: relative;
   z-index: 1;
   width: 100%;
   height: 24px;
   background: transparent;
-}
-
-.volume-row .range-input::-webkit-slider-thumb {
-  background: var(--volume);
-}
-
-.volume-row .range-input::-moz-range-thumb {
-  background: var(--volume);
 }
 
 .transport-row {
@@ -429,17 +416,6 @@
 
 .play-nudge-sm {
   margin-left: 2px;
-}
-
-.volume-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 24px;
-}
-
-.volume-row .range-wrap {
-  flex: 1;
 }
 
 /* ── Desktop Breakpoint ─────────────────────────────────────────────────── */
@@ -594,9 +570,8 @@
     z-index: 60;
   }
 
-  /* Tablet player bar: track + transport + mute / expand. */
-  .desktop-player-add,
-  .desktop-player-right .range-wrap {
+  /* Tablet player bar: track + transport + expand. */
+  .desktop-player-add {
     display: none;
   }
 
@@ -762,12 +737,6 @@
 
   .desktop-player-center .transport-row {
     gap: 16px;
-  }
-
-  .desktop-player-right .range-wrap {
-    display: flex;
-    width: 110px;
-    flex: none;
   }
 }
 

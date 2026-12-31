@@ -12,9 +12,6 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
-  Volume1,
-  Volume2,
-  VolumeX,
   X,
 } from "lucide-react";
 import { usePlayer } from "../hooks/usePlayer";
@@ -35,16 +32,12 @@ export default function NowPlaying() {
     isPlaying,
     currentTime,
     duration,
-    volume,
-    muted,
     shuffle,
     repeat,
     togglePlay,
     next,
     previous,
     seek,
-    setVolume,
-    toggleMute,
     toggleShuffle,
     cycleRepeat,
     playNext,
@@ -74,8 +67,6 @@ export default function NowPlaying() {
   };
 
   const liked = isLiked(currentSong);
-  const effectiveVolume = muted ? 0 : volume;
-  const VolumeIcon = effectiveVolume === 0 ? VolumeX : effectiveVolume < 0.5 ? Volume1 : Volume2;
 
   const menuItems = [
     {
@@ -193,19 +184,6 @@ export default function NowPlaying() {
             >
               {repeat === "one" ? <Repeat1 size={20} /> : <Repeat size={20} />}
             </button>
-          </div>
-
-          <div className="volume-row">
-            <button className="btn-icon" aria-label={muted ? "Unmute" : "Mute"} onClick={toggleMute}>
-              <VolumeIcon size={20} />
-            </button>
-            <RangeSlider
-              value={effectiveVolume}
-              max={1}
-              onChange={setVolume}
-              variant="volume"
-              label="Volume"
-            />
           </div>
         </div>
 

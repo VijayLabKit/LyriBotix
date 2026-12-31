@@ -11,6 +11,8 @@ import TrackRow from "../components/TrackRow";
 import { EmptyState, ErrorState, SkeletonRows } from "../components/StateViews";
 
 const MOODS = Object.keys(MOOD_COLORS);
+const PAGE_SIZE = 50;
+const MAX_RESULTS = 100;
 
 export default function SearchScreen() {
   const { playTrack } = usePlayer();
@@ -25,7 +27,10 @@ export default function SearchScreen() {
 
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
+  const [resultLimit, setResultLimit] = useState(PAGE_SIZE);
+  const [hasMore, setHasMore] = useState(false);
   const [showAllRecent, setShowAllRecent] = useState(false);
 
   useEffect(() => {
@@ -33,26 +38,32 @@ export default function SearchScreen() {
     if (!q) return;
 
     let active = true;
+    const isLoadMore = resultLimit > PAGE_SIZE;
     const timer = setTimeout(async () => {
-      setLoading(true);
+      if (isLoadMore) setLoadingMore(true);
+      else setLoading(true);
       try {
-        const list = extractList(await searchMusic(q, 16));
+        const list = extractList(await searchMusic(q, resultLimit));
         if (!active) return;
         setResults(list);
         setError("");
-        addRecentSearch(q, list[0]?.image || null);
+        setHasMore(list.length >= resultLimit && resultLimit < MAX_RESULTS);
+        if (!isLoadMore) addRecentSearch(q, list[0]?.image || null);
       } catch (err) {
         if (active) setError(err.message || "Search failed.");
       } finally {
-        if (active) setLoading(false);
+        if (active) {
+          if (isLoadMore) setLoadingMore(false);
+          else setLoading(false);
+        }
       }
-    }, 300);
+    }, isLoadMore ? 0 : 300);
 
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [searchQuery, addRecentSearch]);
+  }, [searchQuery, resultLimit, addRecentSearch]);
 
   const hasQuery = Boolean(searchQuery.trim());
   const visibleResults = hasQuery ? results : [];
@@ -71,7 +82,10 @@ export default function SearchScreen() {
             placeholder="Search tracks, artists, moods..."
             value={searchQuery}
             autoFocus
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setResultLimit(PAGE_SIZE);
+            }}
             onKeyDown={(e) => e.key === "Enter" && addRecentSearch(searchQuery)}
             aria-label="Search music"
           />
@@ -80,6 +94,7 @@ export default function SearchScreen() {
           className="link-action search-cancel"
           onClick={() => {
             setSearchQuery("");
+            setResultLimit(PAGE_SIZE);
             navigate("home");
           }}
         >
@@ -106,7 +121,10 @@ export default function SearchScreen() {
                   <div key={q} className="recent-search-row">
                     <button
                       className="recent-search-btn"
-                      onClick={() => setSearchQuery(q)}
+                      onClick={() => {
+                        setResultLimit(PAGE_SIZE);
+                        setSearchQuery(q);
+                      }}
                     >
                       <AlbumArt image={image} size={40} radius="8px" />
                       <span className="row-title recent-label">{q}</span>
@@ -157,18 +175,32 @@ export default function SearchScreen() {
           ) : visibleError ? (
             <ErrorState message={visibleError} />
           ) : visibleResults.length ? (
-            <div className="track-list search-results-list">
-              {visibleResults.map((song, i) => (
-                <TrackRow
-                  key={song.id || i}
-                  song={song}
-                  index={i}
-                  list={visibleResults}
-                  showMood
-                  onPlay={(s) => playTrack(s, visibleResults, { source: "search", searchQuery })}
-                />
-              ))}
-            </div>
+            <>
+              <div className="track-list search-results-list">
+                {visibleResults.map((song, i) => (
+                  <TrackRow
+                    key={song.id || i}
+                    song={song}
+                    index={i}
+                    list={visibleResults}
+                    showMood
+                    onPlay={(s) => playTrack(s, visibleResults, { source: "search", searchQuery })}
+                  />
+                ))}
+              </div>
+              {hasMore && (
+                <div className="search-load-more">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={loadingMore}
+                    onClick={() => setResultLimit((value) => Math.min(MAX_RESULTS, value + PAGE_SIZE))}
+                  >
+                    {loadingMore ? "Loading..." : "Load more songs"}
+                  </button>
+                </div>
+              )}
+            </>
           ) : (
             <EmptyState title="No results" message={`Nothing found for "${searchQuery}".`} />
           )}

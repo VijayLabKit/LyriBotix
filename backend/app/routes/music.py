@@ -73,13 +73,13 @@ async def recommendations(
 @router.get("/search", response_model=list[SongOut])
 async def search(
     query: str = Query(..., min_length=1, max_length=100),
-    limit: int = Query(10, ge=1, le=50),
+    limit: int = Query(10, ge=1, le=200),
     background_tasks: BackgroundTasks = BackgroundTasks(),
     current_user=Depends(get_current_user),
 ):
-    """Search for tracks. Records search for preference learning."""
+    """Search for tracks across pages, including artist top songs."""
     user_id = str(current_user["_id"])
-    results = await search_tracks(query, limit=limit)
+    results = await search_tracks(query, limit=limit, deep=True)
 
     # Record search for preference learning (non-blocking)
     background_tasks.add_task(record_search, user_id, query, len(results))

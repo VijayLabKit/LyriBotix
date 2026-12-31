@@ -7,17 +7,20 @@ caller's role on the server.
 """
 
 import logging
+from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
 
+from app.config import get_settings
 from app.database import get_db
 from app.services.auth_service import decode_access_token, is_admin_email
 from app.services.roles import has_permission, resolve_role
 
 logger = logging.getLogger("lyribotix.auth")
 security = HTTPBearer()
+settings = get_settings()
 
 
 async def get_current_user(
@@ -60,6 +63,24 @@ async def get_current_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This account is suspended. Contact support.",
         )
+
+    # Close inactive sessions and refresh activity at most once per minute.
+    idle_minutes = settings.SESSION_IDLE_MINUTES
+    if idle_minutes > 0:
+        now = datetime.now(timezone.utc)
+        last_active = user.get("last_active_at") or user.get("last_login_at")
+        if isinstance(last_active, datetime):
+            if last_active.tzinfo is None:
+                last_active = last_active.replace(tzinfo=timezone.utc)
+            if now - last_active > timedelta(minutes=idle_minutes):
+                logger.info("Session expired after inactivity for user %s", user_id)
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Your session expired after inactivity. Please log in again.",
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+        if not isinstance(last_active, datetime) or now - last_active > timedelta(seconds=60):
+            await db.users.update_one({"_id": user_id}, {"$set": {"last_active_at": now}})
 
     # Return a shallow copy with the resolved role attached (does not change DB).
     current = dict(user)

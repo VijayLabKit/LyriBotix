@@ -19,7 +19,7 @@ from app.config import get_settings
 from app.database import connect_db, close_db
 from app.routes import auth, chat, music, interactions, profile, playlists, dashboard, library, admin
 from app.routes import ml, notifications
-from app.services import ai_service
+from app.services import ai_service, saavn_service
 
 # ── Logging ──────────────────────────────────────────────────────────────────
 logging.basicConfig(
@@ -59,6 +59,7 @@ async def lifespan(app: FastAPI):
     # Shutdown
     logger.info("LyriBotix API shutting down…")
     await ai_service.close_http_client()
+    await saavn_service.close_http_client()
     await close_db()
     # Cancel any still-pending background tasks cleanly.
     try:

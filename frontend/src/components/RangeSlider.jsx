@@ -2,7 +2,6 @@ export default function RangeSlider({
   value = 0,
   max = 100,
   onChange,
-  variant = "accent",
   className = "",
   disabled = false,
   label,
@@ -11,17 +10,14 @@ export default function RangeSlider({
 
   return (
     <div className={`range-wrap ${className}`}>
-      <div
-        className={`range-fill${variant === "volume" ? " volume-fill" : ""}`}
-        style={{ width: `${pct}%` }}
-      />
+      <div className="range-fill" style={{ width: `${pct}%` }} />
       <input
-        className={`range-input ${variant === "volume" ? "volume-range" : "accent-range"}`}
+        className="range-input accent-range"
         type="range"
         min={0}
         max={max || 1}
-        step={variant === "volume" ? 0.01 : 1}
-        value={variant === "volume" ? value : Math.min(value, max || 1)}
+        step={1}
+        value={Math.min(value, max || 1)}
         disabled={disabled}
         aria-label={label}
         onChange={(e) => onChange(Number(e.target.value))}

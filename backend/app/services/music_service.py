@@ -30,9 +30,9 @@ async def get_recommendations_by_mood(
     return await _saavn_mood(mood=mood, tags=tags, limit=limit)
 
 
-async def search_tracks(query: str, limit: int = 12) -> List[Dict[str, Any]]:
+async def search_tracks(query: str, limit: int = 12, deep: bool = False) -> List[Dict[str, Any]]:
     """Search for tracks matching a text query."""
-    return await _saavn_search(query=query, limit=limit)
+    return await _saavn_search(query=query, limit=limit, deep=deep)
 
 
 async def get_track_by_id(track_id: str) -> Optional[Dict[str, Any]]:

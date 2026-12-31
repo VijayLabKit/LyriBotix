@@ -9,9 +9,6 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
-  Volume1,
-  Volume2,
-  VolumeX,
 } from "lucide-react";
 import { usePlayer } from "../hooks/usePlayer";
 import { useApp } from "../hooks/useApp";
@@ -27,16 +24,12 @@ export default function DesktopPlayerBar() {
     isPlaying,
     currentTime,
     duration,
-    volume,
-    muted,
     shuffle,
     repeat,
     togglePlay,
     next,
     previous,
     seek,
-    setVolume,
-    toggleMute,
     toggleShuffle,
     cycleRepeat,
   } = usePlayer();
@@ -45,8 +38,6 @@ export default function DesktopPlayerBar() {
   if (!currentSong) return null;
 
   const liked = isLiked(currentSong);
-  const effectiveVolume = muted ? 0 : volume;
-  const VolumeIcon = effectiveVolume === 0 ? VolumeX : effectiveVolume < 0.5 ? Volume1 : Volume2;
 
   return (
     <div className="desktop-player">
@@ -109,16 +100,6 @@ export default function DesktopPlayerBar() {
       </div>
 
       <div className="desktop-player-right">
-        <button className="btn-icon" aria-label={muted ? "Unmute" : "Mute"} onClick={toggleMute}>
-          <VolumeIcon size={18} />
-        </button>
-        <RangeSlider
-          value={effectiveVolume}
-          max={1}
-          onChange={setVolume}
-          variant="volume"
-          label="Volume"
-        />
         <button className="btn-icon" aria-label="Open Now Playing" onClick={() => setNowPlayingOpen(true)}>
           <Maximize2 size={18} />
         </button>

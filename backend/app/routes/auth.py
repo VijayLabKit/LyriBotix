@@ -110,6 +110,7 @@ async def signup(
         "promo_opt_out":   False,
         "created_at":      now,
         "last_login_at":   now,
+        "last_active_at":  now,
     }
     try:
         await db.users.insert_one(new_user)
@@ -169,7 +170,9 @@ async def login(
         patch["role"] = ROLE_SUPER_ADMIN
         patch["is_admin"] = True
 
-    patch["last_login_at"] = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc)
+    patch["last_login_at"] = now
+    patch["last_active_at"] = now
     await db.users.update_one({"_id": user["_id"]}, {"$set": patch})
     user.update(patch)
 
@@ -255,6 +258,7 @@ async def accept_invite(
         "invited": False,
         "accepted_invite_at": now,
         "last_login_at": now,
+        "last_active_at": now,
         "role": role,
         "is_admin": role in STAFF_ROLES,
     }

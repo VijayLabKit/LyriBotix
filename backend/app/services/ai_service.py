@@ -53,7 +53,10 @@ def _get_http_client() -> httpx.AsyncClient:
     global _HTTP_CLIENT
     if _HTTP_CLIENT is None or _HTTP_CLIENT.is_closed:
         _HTTP_CLIENT = httpx.AsyncClient(
-            timeout=httpx.Timeout(settings.GEMINI_TIMEOUT),
+            timeout=httpx.Timeout(
+                settings.GEMINI_TIMEOUT,
+                connect=min(4.0, float(settings.GEMINI_TIMEOUT)),
+            ),
             limits=httpx.Limits(
                 max_connections=20,
                 max_keepalive_connections=10,
@@ -533,7 +536,7 @@ Legacy preferences:
         ],
         "generationConfig": {
             "temperature": 0.55,
-            "maxOutputTokens": 2048,
+            "maxOutputTokens": 1024,
             "response_mime_type": "application/json",
         },
     }
@@ -548,7 +551,7 @@ Legacy preferences:
     # making every user wait out the timeout.
     last_exc: Optional[Exception] = None
     parsed = None
-    for attempt in range(3):
+    for attempt in range(2):
         try:
             logger.info("Sending request to Gemini (%s) for: %s…", settings.GEMINI_MODEL, message[:50])
             client = _get_http_client()
@@ -569,8 +572,8 @@ Legacy preferences:
             # Transient network problem: retry with exponential backoff.
             _record_gemini_error(exc)
             last_exc = exc
-            if attempt < 2:
-                await asyncio.sleep(0.4 * (2 ** attempt))
+            if attempt < 1:
+                await asyncio.sleep(0.25)
         except (httpx.HTTPStatusError, ValueError, KeyError, IndexError) as exc:
             # Non-transient (bad status, malformed JSON, unexpected shape):
             # retrying is unlikely to help — fall back immediately.

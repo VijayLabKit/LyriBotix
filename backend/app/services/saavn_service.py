@@ -36,6 +36,29 @@ settings = get_settings()
 SAAVN_API_BASE = settings.SAAVN_API_BASE or "https://www.jiosaavn.com/api.php"
 DES_KEY = b"38346591"
 
+_HTTP_CLIENT: Optional[httpx.AsyncClient] = None
+
+
+def _get_http_client() -> httpx.AsyncClient:
+    global _HTTP_CLIENT
+    if _HTTP_CLIENT is None or _HTTP_CLIENT.is_closed:
+        _HTTP_CLIENT = httpx.AsyncClient(
+            timeout=float(settings.SAAVN_TIMEOUT),
+            limits=httpx.Limits(
+                max_connections=30,
+                max_keepalive_connections=15,
+                keepalive_expiry=60.0,
+            ),
+        )
+    return _HTTP_CLIENT
+
+
+async def close_http_client() -> None:
+    global _HTTP_CLIENT
+    if _HTTP_CLIENT is not None and not _HTTP_CLIENT.is_closed:
+        await _HTTP_CLIENT.aclose()
+    _HTTP_CLIENT = None
+
 # ── Mood → Saavn Search Keywords & Tags ───────────────────────────────────────
 
 MOOD_TO_SAAVN_TAGS: Dict[str, List[str]] = {
@@ -118,16 +141,16 @@ async def _saavn_get(
 
     for attempt in range(retries + 1):
         try:
-            async with httpx.AsyncClient(timeout=float(settings.SAAVN_TIMEOUT)) as client:
-                res = await client.get(SAAVN_API_BASE, params=base_params, headers=headers)
-                if res.status_code == 200:
-                    text = res.text.strip()
-                    # Clean any leading/trailing json wrappers if present
-                    if text.startswith("{") and text.endswith("}"):
-                        return res.json()
-                    elif text.startswith("[") and text.endswith("]"):
-                        return {"results": res.json()}
-                await asyncio.sleep(0.3 * (attempt + 1))
+            client = _get_http_client()
+            res = await client.get(SAAVN_API_BASE, params=base_params, headers=headers)
+            if res.status_code == 200:
+                text = res.text.strip()
+                # Clean any leading/trailing json wrappers if present
+                if text.startswith("{") and text.endswith("}"):
+                    return res.json()
+                elif text.startswith("[") and text.endswith("]"):
+                    return {"results": res.json()}
+            await asyncio.sleep(0.3 * (attempt + 1))
         except Exception as exc:
             logger.debug("Saavn request error: %s (attempt %d)", exc, attempt + 1)
             if attempt >= retries:
@@ -231,24 +254,184 @@ def _normalize_track(
 
 # ── Public Service API ─────────────────────────────────────────────────────────
 
-async def search_tracks(query: str, limit: int = 12) -> List[Dict[str, Any]]:
-    """Search JioSaavn for tracks matching a text query."""
+def _plain_text(value: Any) -> str:
+    return html.unescape(str(value or "")).lower()
+
+
+def _search_tokens(value: Any) -> List[str]:
+    return [token for token in re.split(r"[^a-z0-9]+", _plain_text(value)) if token]
+
+
+def _artist_query_core(query: str) -> str:
+    tokens = _search_tokens(query)
+    suffixes = {
+        "song", "songs", "hit", "hits", "music", "top",
+        "popular", "best", "latest", "all", "singer",
+    }
+    while tokens and tokens[-1] in suffixes:
+        tokens.pop()
+    return " ".join(tokens)
+
+
+def _artist_name_matches(query: str, artist_name: str) -> bool:
+    core = _artist_query_core(query)
+    name = " ".join(_search_tokens(artist_name))
+    if not core or not name:
+        return False
+    if core == name or (len(core) >= 4 and name.startswith(core)):
+        return True
+    query_tokens = core.split()
+    name_tokens = name.split()
+    return len(query_tokens) >= 2 and all(token in name_tokens for token in query_tokens)
+
+
+def _search_relevance(song: Dict[str, Any], query: str) -> float:
+    q = " ".join(_search_tokens(query))
+    q_tokens = q.split()
+    if not q_tokens:
+        return 0.0
+    title = " ".join(_search_tokens(song.get("title")))
+    artist = " ".join(_search_tokens(song.get("artist")))
+    album = " ".join(_search_tokens(song.get("album")))
+    haystack = f"{title} {artist} {album}"
+    title_tokens = set(title.split())
+    artist_tokens = set(artist.split())
+
+    score = 0.0
+    if title == q:
+        score += 120
+    elif title.startswith(q):
+        score += 80
+    elif q in title:
+        score += 55
+    if artist == q:
+        score += 100
+    elif q in artist:
+        score += 65
+    elif all(token in artist_tokens for token in q_tokens):
+        score += 50
+    if len(q_tokens) > 1 and all(token in title_tokens for token in q_tokens):
+        score += 40
+    score += sum(8 for token in q_tokens if token in haystack)
+    return score
+
+
+async def _fetch_search_pages(query: str, limit: int) -> List[Dict[str, Any]]:
+    per_page = min(max(limit, 10), 50)
+    page_count = min(6, max(1, (min(limit, 240) + 39) // 40))
+    requests = [
+        _saavn_get({
+            "__call": "search.getResults",
+            "q": query.strip(),
+            "n": per_page,
+            "p": page,
+        })
+        for page in range(1, page_count + 1)
+    ]
+    batches = await asyncio.gather(*requests, return_exceptions=True)
+
+    raw: List[Dict[str, Any]] = []
+    seen = set()
+    for data in batches:
+        if not isinstance(data, dict):
+            continue
+        for item in data.get("results") or []:
+            if not isinstance(item, dict):
+                continue
+            song_id = str(item.get("id") or "")
+            if not song_id or song_id in seen:
+                continue
+            seen.add(song_id)
+            raw.append(item)
+    return raw
+
+
+async def _find_artist(query: str) -> Optional[Dict[str, Any]]:
+    data = await _saavn_get({
+        "__call": "search.getArtistResults",
+        "q": query.strip(),
+        "n": 5,
+        "p": 1,
+    })
+    if not isinstance(data, dict):
+        return None
+    for item in data.get("results") or []:
+        if (
+            isinstance(item, dict)
+            and item.get("id")
+            and _artist_name_matches(query, item.get("name", ""))
+        ):
+            return item
+    return None
+
+
+async def _artist_other_top_songs(
+    artist: Optional[Dict[str, Any]],
+    seed_song: Optional[Dict[str, Any]],
+    limit: int,
+) -> List[Dict[str, Any]]:
+    if not artist or not seed_song:
+        return []
+    params: Dict[str, Any] = {
+        "__call": "search.artistOtherTopSongs",
+        "artist_ids": str(artist.get("id") or ""),
+        "song_id": str(seed_song.get("id") or ""),
+        "n": min(max(limit, 10), 50),
+    }
+    language = str(seed_song.get("language") or "").lower().strip()
+    if language:
+        params["language"] = language
+    data = await _saavn_get(params)
+    if isinstance(data, dict):
+        items = data.get("results") or data.get("songs") or []
+    elif isinstance(data, list):
+        items = data
+    else:
+        items = []
+    return [item for item in items if isinstance(item, dict)]
+
+
+async def search_tracks(query: str, limit: int = 12, deep: bool = False) -> List[Dict[str, Any]]:
+    """Search JioSaavn across multiple pages and rank matches by relevance."""
     if not query or not query.strip():
         return []
 
-    data = await _saavn_get({
-        "__call": "search.getResults",
-        "q": query.strip(),
-        "n": min(limit, 50),
-        "p": 1,
-    })
+    target = max(1, min(int(limit or 12), 240))
+    if deep:
+        search_raw, artist = await asyncio.gather(
+            _fetch_search_pages(query, target),
+            _find_artist(query),
+        )
+        artist_raw = await _artist_other_top_songs(
+            artist,
+            search_raw[0] if search_raw else None,
+            target,
+        )
+        raw_items = artist_raw + search_raw
+    else:
+        raw_items = await _fetch_search_pages(query, target)
 
-    if not data:
-        return []
-
-    results = data.get("results", [])
     reason = f'Search result for "{query}".'
-    return [_normalize_track(t, recommendation_reason=reason) for t in results if t]
+    songs: List[Dict[str, Any]] = []
+    seen = set()
+    for item in raw_items:
+        song_id = str(item.get("id") or "")
+        if not song_id or song_id in seen:
+            continue
+        seen.add(song_id)
+        song = _normalize_track(item, recommendation_reason=reason)
+        if song.get("id"):
+            songs.append(song)
+
+    if deep:
+        songs.sort(
+            key=lambda song: (
+                _search_relevance(song, query),
+                int(song.get("popularity") or 0),
+            ),
+            reverse=True,
+        )
+    return songs[:target]
 
 
 async def get_recommendations_by_mood(

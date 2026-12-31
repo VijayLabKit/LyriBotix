@@ -1290,7 +1290,6 @@
 .mini-ring-progress { stroke: var(--accent-bright); }
 .mini-ring-track { stroke: var(--border); }
 .range-fill { background: var(--accent-bright); }
-.range-fill.volume-fill { background: var(--volume); }
 input[type="range"].accent-range::-webkit-slider-thumb { background: var(--accent-bright); }
 input[type="range"].accent-range::-moz-range-thumb { background: var(--accent-bright); }
 .toast { background: var(--raised); border-color: var(--border); }

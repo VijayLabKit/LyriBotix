@@ -33,15 +33,15 @@ export default function ArtistScreen() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
     setError("");
-    searchMusic(artistName, 25)
+    searchMusic(artistName, 50)
       .then((data) => {
         if (!active) return;
         const list = extractList(data);
         const target = artistName.toLowerCase();
-        const exact = list.filter(
-          (song) => String(song?.artist || "").trim().toLowerCase() === target
+        const matching = list.filter((song) =>
+          String(song?.artist || "").toLowerCase().includes(target)
         );
-        setSongs(exact.length ? exact : list);
+        setSongs(matching.length ? matching : list);
       })
       .catch((err) => {
         if (active) setError(err.message || "Could not load artist tracks.");

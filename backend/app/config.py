@@ -16,7 +16,8 @@ class Settings(BaseSettings):
 
     JWT_SECRET: str = ""
     JWT_ALGORITHM: str = "HS256"
-    JWT_EXPIRE_MINUTES: int = 10080
+    JWT_EXPIRE_MINUTES: int = 1440
+    SESSION_IDLE_MINUTES: int = 30
 
     # Comma-separated emails that get admin access automatically.
     ADMIN_EMAILS: str = "lyribotix.team@gmail.com"

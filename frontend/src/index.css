@@ -13,7 +13,6 @@
   --accent: #2E50A3;
   --accent-bright: #44BAED;
   --highlight: #ADDEF5;
-  --volume: #44BAED;
   --text-primary: #F4F7FB;
   --text-secondary: #9AA6C0;
 
@@ -270,18 +269,6 @@ input[type="range"].accent-range::-webkit-slider-thumb {
 
 input[type="range"].accent-range::-moz-range-thumb {
   background: var(--accent);
-}
-
-input[type="range"].volume-range {
-  background: #39474f;
-}
-
-input[type="range"].volume-range::-webkit-slider-thumb {
-  background: var(--volume);
-}
-
-input[type="range"].volume-range::-moz-range-thumb {
-  background: var(--volume);
 }
 
 /* Truncation helpers */

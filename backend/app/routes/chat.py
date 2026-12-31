@@ -12,6 +12,7 @@ Learning triggers on every chat message:
   5. DNA rebuild (periodic)
 """
 
+import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 
@@ -119,31 +120,44 @@ async def send_message(
     rate_limit_by_user("chat_message", settings.RATE_LIMIT_CHAT, 60)(user_id)
 
     try:
-        # Load recent chat history for context
-        previous_chats = (
-            await db.chat_history.find({"user_id": user_id})
+        # Load chat history, preferences, and ML context in parallel.
+        history_query = (
+            db.chat_history.find({"user_id": user_id})
             .sort("created_at", -1)
             .limit(8)
             .to_list(length=8)
         )
+        prefs_query = db.user_preferences.find_one({"user_id": user_id})
+        (
+            previous_chats,
+            user_preferences,
+            music_dna,
+            preference_profile,
+            user_dna,
+        ) = await asyncio.gather(
+            history_query,
+            prefs_query,
+            get_music_dna(user_id),
+            get_taste_profile(user_id),
+            get_user_dna(user_id),
+            return_exceptions=True,
+        )
 
-        user_preferences = await db.user_preferences.find_one({"user_id": user_id}) or {}
-
-        # Load Music DNA, preference profile, and user personality context
-        music_dna = None
-        preference_profile = None
-        relationship_memory = None
-        communication_profile = None
-        try:
-            music_dna = await get_music_dna(user_id)
-            preference_profile = await get_taste_profile(user_id)
-            user_dna = await get_user_dna(user_id)
-            relationship_memory = user_dna.get("relationship_memory")
-            communication_profile = (
-                user_dna.get("user_dna", {}).get("communication_identity")
-            )
-        except Exception:
-            logger.warning("Could not load ML context for chat (user=%s)", user_id, exc_info=True)
+        if isinstance(previous_chats, BaseException):
+            previous_chats = []
+        if not isinstance(user_preferences, dict):
+            user_preferences = {}
+        if not isinstance(music_dna, dict):
+            music_dna = None
+        if not isinstance(preference_profile, dict):
+            preference_profile = None
+        if isinstance(user_dna, BaseException) or not isinstance(user_dna, dict):
+            logger.warning("Could not load ML context for chat (user=%s)", user_id)
+            user_dna = {}
+        relationship_memory = user_dna.get("relationship_memory")
+        communication_profile = (
+            (user_dna.get("user_dna") or {}).get("communication_identity")
+        )
 
         # Analyze message with full personalization context
         try:
@@ -176,33 +190,31 @@ async def send_message(
         user_time = datetime.now(timezone.utc)
         ai_time = user_time + timedelta(milliseconds=1)
 
-        # Store user message
-        await db.chat_history.insert_one({
-            "user_id": user_id,
-            "role": "user",
-            "content": payload.message,
-            "created_at": user_time,
-        })
-
-        # Store AI response
-        await db.chat_history.insert_one({
-            "user_id": user_id,
-            "role": "assistant",
-            "content": analysis.get("reply", ""),
-            "mood": analysis.get("mood", "calm"),
-            "songs": songs,
-            "created_at": ai_time,
-        })
-
-        # Store mood entry
-        await db.mood_history.insert_one({
-            "user_id": user_id,
-            "mood": analysis.get("mood", "calm"),
-            "confidence": analysis.get("confidence", 0.75),
-            "method": analysis.get("method", "gemini"),
-            "tags": analysis.get("recommended_tags", []),
-            "created_at": user_time,
-        })
+        # Persist chat history, mood, and memory in parallel.
+        writes = [
+            db.chat_history.insert_one({
+                "user_id": user_id,
+                "role": "user",
+                "content": payload.message,
+                "created_at": user_time,
+            }),
+            db.chat_history.insert_one({
+                "user_id": user_id,
+                "role": "assistant",
+                "content": analysis.get("reply", ""),
+                "mood": analysis.get("mood", "calm"),
+                "songs": songs,
+                "created_at": ai_time,
+            }),
+            db.mood_history.insert_one({
+                "user_id": user_id,
+                "mood": analysis.get("mood", "calm"),
+                "confidence": analysis.get("confidence", 0.75),
+                "method": analysis.get("method", "gemini"),
+                "tags": analysis.get("recommended_tags", []),
+                "created_at": user_time,
+            }),
+        ]
 
         # Persist memory_candidates to user_memory_facts. Gemini may extract
         # facts worth remembering (goals, events, preferences) so
@@ -211,7 +223,7 @@ async def send_message(
             info = cand.get("information", "").strip()
             if not info:
                 continue
-            await db.user_memory_facts.update_one(
+            writes.append(db.user_memory_facts.update_one(
                 {"user_id": user_id, "content": info},
                 {
                     "$set": {
@@ -227,7 +239,9 @@ async def send_message(
                     },
                 },
                 upsert=True,
-            )
+            ))
+
+        await asyncio.gather(*writes)
 
         # Count messages for periodic learning triggers
         message_count = await db.chat_history.count_documents(

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PlayerContext } from "../hooks/usePlayer";
-import { getQueueRecommendations, logMusicEvent } from "../api";
+import { getMusicRecommendations, getQueueRecommendations, logMusicEvent } from "../api";
+import { extractList } from "../utils/song";
 import {
   addToManualQueue,
   appendAutofill,
+  blendAutofill,
   buildQueue,
   getUpNext,
   pickNext,
@@ -26,11 +28,6 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
   const [autofillLoading, setAutofillLoading] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [volume, setVolumeState] = useState(() => {
-    const saved = Number(localStorage.getItem("lyribotix_volume"));
-    return Number.isFinite(saved) && saved >= 0 && saved <= 1 ? saved : 0.85;
-  });
-  const [muted, setMuted] = useState(false);
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState("off");
 
@@ -43,8 +40,8 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
   const durationRef = useRef(0);
   const shuffleRef = useRef(false);
   const repeatRef = useRef("off");
+  const searchQueueRef = useRef(false);
   const completedRef = useRef(false);
-  const autofillRef = useRef(false);
 
   useEffect(() => { queueRef.current = queue; }, [queue]);
   useEffect(() => { manualRef.current = manualQueue; }, [manualQueue]);
@@ -53,27 +50,6 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
   useEffect(() => { repeatRef.current = repeat; }, [repeat]);
   useEffect(() => { timeRef.current = currentTime; }, [currentTime]);
   useEffect(() => { durationRef.current = duration; }, [duration]);
-
-  useEffect(() => {
-    if (audioRef.current) {
-      audioRef.current.volume = muted ? 0 : volume;
-      audioRef.current.muted = muted;
-    }
-  }, [volume, muted]);
-
-  const setVolume = useCallback((val) => {
-    const clamped = Math.min(1, Math.max(0, Number(val) || 0));
-    const rounded = Math.round(clamped * 100) / 100;
-    setVolumeState(rounded);
-    if (rounded > 0) setMuted(false);
-    try {
-      localStorage.setItem("lyribotix_volume", String(rounded));
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const toggleMute = useCallback(() => setMuted((m) => !m), []);
 
   // ── Event logging ──────────────────────────────────────────────────────────
   const logEvent = useCallback((eventType, song, extra = {}) => {
@@ -121,21 +97,40 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
 
   // ── Queue autofill from the recommendation engine ─────────────────────────
   const autofill = useCallback(async (song) => {
-    if (!song || autofillRef.current) return;
-    autofillRef.current = true;
+    if (!song) return;
     setAutofillLoading(true);
     try {
-      const res = await getQueueRecommendations(song, 10);
-      const songs = Array.isArray(res?.songs) ? res.songs : [];
-      if (songs.length) {
-        const next = appendAutofill(queueRef.current, songs, 30);
-        queueRef.current = next;
-        setQueue(next);
+      let songs = [];
+      try {
+        songs = extractList(await getQueueRecommendations(song, 10));
+      } catch {
+        // Fall through to mood recommendations.
       }
-    } catch {
-      // No network: keep the existing queue.
+      if (!songs.length) {
+        try {
+          const mood = String(song.mood_tag || song.mood || "calm").toLowerCase();
+          songs = extractList(await getMusicRecommendations(mood, 10));
+        } catch {
+          // No network: the queue fallback still keeps playback going.
+        }
+      }
+      if (songs.length) {
+        const mixSearch = searchQueueRef.current;
+        const max = mixSearch ? 60 : 30;
+        let base = queueRef.current;
+        const currentId = trackId(song);
+        const index = base.findIndex((item) => trackId(item) === currentId);
+        // Drop already played tracks when the queue is full so new tracks fit.
+        if (base.length >= max && index > 0) base = base.slice(index);
+        const next = mixSearch
+          ? blendAutofill(base, songs, currentId, { every: 3, max })
+          : appendAutofill(base, songs, max);
+        if (next.length !== base.length || base !== queueRef.current) {
+          queueRef.current = next;
+          setQueue(next);
+        }
+      }
     } finally {
-      autofillRef.current = false;
       setAutofillLoading(false);
     }
   }, []);
@@ -171,6 +166,7 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
   const playTrack = useCallback(
     (song, trackList = null, options = {}) => {
       if (!song) return;
+      searchQueueRef.current = options.source === "search";
       const current = currentRef.current;
       if (current && trackId(current) === trackId(song)) {
         // Replaying the same track: restart and log a replay event.
@@ -187,7 +183,7 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
         return;
       }
       flushListen("skip");
-      const nextQueue = buildQueue(song, trackList, options.source || "default");
+      const nextQueue = buildQueue(song, trackList);
       queueRef.current = nextQueue;
       setQueue(nextQueue);
       beginSong(song, {
@@ -240,6 +236,15 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
           repeat: repeatRef.current,
           auto,
         });
+      }
+
+      // Never stop at the end of a queue: wrap around until the user stops or changes it.
+      if (!result.song && auto && queueRef.current.length) {
+        const q = queueRef.current;
+        const currentId = trackId(current);
+        const index = q.findIndex((item) => trackId(item) === currentId);
+        const nextSong = q.length === 1 ? q[0] : q[(index + 1 + q.length) % q.length];
+        result = { ...result, song: nextSong, wrapped: true };
       }
 
       if (result.manualQueue !== manualRef.current) {
@@ -378,7 +383,7 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
     handlersRef.current = { next, previous };
   }, [next, previous]);
 
-  // Load & autoplay when the track changes (not when volume or queue changes).
+  // Load & autoplay when the track changes (not when the queue changes).
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !currentSong) return;
@@ -387,7 +392,6 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
 
     if (src) {
       audio.src = src;
-      audio.volume = muted ? 0 : volume;
       audio
         .play()
         .then(() => setIsPlaying(true))
@@ -424,7 +428,6 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
         // Media Session unsupported or restricted
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSong]);
 
   // Keyboard & hardware media shortcuts
@@ -435,15 +438,7 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
         return;
       }
 
-      if (e.key === "ArrowUp" || e.key === "AudioVolumeUp") {
-        e.preventDefault();
-        setVolume(volume + 0.05);
-      } else if (e.key === "ArrowDown" || e.key === "AudioVolumeDown") {
-        e.preventDefault();
-        setVolume(volume - 0.05);
-      } else if (e.key.toLowerCase() === "m" || e.key === "AudioVolumeMute") {
-        toggleMute();
-      } else if (e.code === "Space" || e.key === "MediaPlayPause") {
+      if (e.code === "Space" || e.key === "MediaPlayPause") {
         if (tag === "BUTTON" || tag === "A") return;
         e.preventDefault();
         togglePlay();
@@ -458,7 +453,7 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [volume, togglePlay, toggleMute, setVolume, next, previous]);
+  }, [togglePlay, next, previous]);
 
   // Log listen time when the app is closed or refreshed mid-track.
   useEffect(() => {
@@ -475,8 +470,9 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
 
   // Up Next must never be empty: top it up from recommendations when needed.
   useEffect(() => {
-    if (!currentSong || upNext.length > 0 || autofillLoading) return;
-    autofill(currentSong);
+    if (!currentSong || upNext.length > 0 || autofillLoading) return undefined;
+    const timer = setTimeout(() => autofill(currentSong), 0);
+    return () => clearTimeout(timer);
   }, [currentSong, upNext.length, autofillLoading, autofill]);
 
   const value = {
@@ -489,8 +485,6 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
     autofillLoading,
     currentTime,
     duration,
-    volume,
-    muted,
     shuffle,
     repeat,
     playTrack,
@@ -503,8 +497,6 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
     next,
     previous,
     seek,
-    setVolume,
-    toggleMute,
     toggleShuffle,
     cycleRepeat,
   };

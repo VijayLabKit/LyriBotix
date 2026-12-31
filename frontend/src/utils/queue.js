@@ -1,6 +1,6 @@
 /**
  * Queue helpers (pure, testable).
- * - Search play -> single-song queue, then autofill recommendations.
+ * - Search play -> keep the search results, then autofill recommendations.
  * - Playlist / album play -> keep order, then autofill recommendations.
  * - Manual "Play next" / "Add to queue" always take priority.
  */
@@ -9,11 +9,11 @@ export function trackId(song) {
   return String(song?.id ?? song?.song_id ?? "");
 }
 
-export function buildQueue(song, list, source = "default") {
+export function buildQueue(song, list) {
   if (!song) return [];
   const id = trackId(song);
   const validList = Array.isArray(list) ? list.filter(Boolean) : [];
-  if (source === "search" || validList.length <= 1) return [song];
+  if (validList.length <= 1) return [song];
   const existingIndex = validList.findIndex((item) => trackId(item) === id);
   if (existingIndex === -1) return [song, ...validList];
   return validList;
@@ -43,6 +43,37 @@ export function appendAutofill(queue, songs, max = 30) {
     if (next.length >= max) break;
   }
   return next;
+}
+
+export function blendAutofill(queue, songs, currentId, { every = 3, max = 60 } = {}) {
+  const base = Array.isArray(queue) ? [...queue] : [];
+  const index = base.findIndex((song) => trackId(song) === currentId);
+  const head = index >= 0 ? base.slice(0, index + 1) : [];
+  const tail = index >= 0 ? base.slice(index + 1) : base;
+  const seen = new Set([...head, ...tail].map(trackId));
+  const additions = [];
+  for (const song of songs || []) {
+    const id = trackId(song);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    additions.push(song);
+    if (additions.length >= 10) break;
+  }
+
+  const merged = [...head];
+  let additionIndex = 0;
+  for (let i = 0; i < tail.length; i += 1) {
+    merged.push(tail[i]);
+    if ((i + 1) % every === 0 && additionIndex < additions.length) {
+      merged.push(additions[additionIndex]);
+      additionIndex += 1;
+    }
+  }
+  while (additionIndex < additions.length) {
+    merged.push(additions[additionIndex]);
+    additionIndex += 1;
+  }
+  return merged.slice(0, Math.max(max, head.length));
 }
 
 export function getUpNext(queue, currentId, manualQueue, limit = 5) {

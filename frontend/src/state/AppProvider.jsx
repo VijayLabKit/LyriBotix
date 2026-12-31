@@ -28,6 +28,7 @@ const RECENT_PLAYED_KEY = "lyribotix_recently_played";
 const RECENT_SEARCHES_KEY = "lyribotix_recent_searches";
 const PLAYLIST_OVERRIDES_KEY = "lyribotix_playlist_overrides";
 const ARTIST_PROFILES_KEY = "lyribotix_artist_profiles";
+const SESSION_IDLE_MS = 30 * 60 * 1000;
 
 function loadInitialLiked() {
   const songs = readJSON(LIKED_SONGS_KEY, []);
@@ -325,6 +326,66 @@ export default function AppProvider({ children }) {
     setRecentSearches([]);
     setArtistProfiles({});
   }, []);
+
+  // Redirect to login when the session has no user activity for 30 minutes.
+  useEffect(() => {
+    if (!isAuthed) return undefined;
+
+    let timer = null;
+    let lastActivity = Date.now();
+
+    const logoutIfIdle = () => {
+      const audio = document.querySelector("audio");
+      const isPlaying = audio && !audio.paused && !audio.ended;
+      if (isPlaying || Date.now() - lastActivity < SESSION_IDLE_MS) {
+        if (isPlaying) lastActivity = Date.now();
+        schedule();
+        return;
+      }
+      logout();
+    };
+
+    const schedule = () => {
+      clearTimeout(timer);
+      const remaining = Math.max(0, SESSION_IDLE_MS - (Date.now() - lastActivity));
+      timer = setTimeout(logoutIfIdle, remaining);
+    };
+
+    const onActivity = () => {
+      lastActivity = Date.now();
+      schedule();
+    };
+
+    const onVisibility = () => {
+      if (!document.hidden) logoutIfIdle();
+    };
+
+    const events = ["mousemove", "mousedown", "keydown", "touchstart", "scroll", "click"];
+    for (const eventName of events) {
+      window.addEventListener(eventName, onActivity, { passive: true });
+    }
+    window.addEventListener("focus", logoutIfIdle);
+    document.addEventListener("visibilitychange", onVisibility);
+    schedule();
+
+    // Refresh the server session while music is playing, even if the screen is locked.
+    const heartbeat = setInterval(() => {
+      const audio = document.querySelector("audio");
+      if (audio && !audio.paused && !audio.ended) {
+        getMe().catch(() => {});
+      }
+    }, 5 * 60 * 1000);
+
+    return () => {
+      clearTimeout(timer);
+      clearInterval(heartbeat);
+      for (const eventName of events) {
+        window.removeEventListener(eventName, onActivity);
+      }
+      window.removeEventListener("focus", logoutIfIdle);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [isAuthed, logout]);
 
   const navigate = useCallback((page, options = {}) => {
     if (options.mood) setSelectedMood(options.mood);
