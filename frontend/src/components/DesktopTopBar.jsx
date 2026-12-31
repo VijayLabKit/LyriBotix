@@ -1,4 +1,4 @@
-import { Search, X } from "lucide-react";
+import { Search, Sparkles, X } from "lucide-react";
 import { useApp } from "../hooks/useApp";
 
 export default function DesktopTopBar() {
@@ -26,6 +26,14 @@ export default function DesktopTopBar() {
           </button>
         )}
       </div>
+      <button
+        type="button"
+        className="topbar-ai-btn"
+        onClick={() => navigate("mood-mix", { mood: "calm" })}
+      >
+        <Sparkles size={16} />
+        <span>AI Mood Mix</span>
+      </button>
     </div>
   );
 }

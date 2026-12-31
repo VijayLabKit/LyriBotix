@@ -29,8 +29,9 @@
   --r-panel: 16px;
   --r-round: 9999px;
 
-  --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-wordmark: "Syne", "Inter", sans-serif;
+  --font: "Montserrat", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-wordmark: "Syne", "Montserrat", sans-serif;
+  --font-mono: "Source Code Pro", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -122,30 +123,40 @@ p {
   margin: 0;
 }
 
+h1,
+h2,
+h3,
+.section-title,
+.screen-heading,
+.modal-title {
+  font-family: var(--font-wordmark);
+  font-weight: 700;
+  letter-spacing: -0.15px;
+}
+
 /* Typography scale */
 .section-title {
   font-size: 22px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  line-height: 28px;
   color: var(--text-primary);
 }
 
 .row-title {
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text-primary);
 }
 
 .sub-title {
   font-size: 12px;
-  font-weight: 400;
+  font-weight: 500;
   color: var(--text-secondary);
 }
 
 .wordmark {
   font-family: var(--font-wordmark);
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   color: var(--text-primary);
 }
 

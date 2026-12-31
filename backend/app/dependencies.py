@@ -14,7 +14,7 @@ from jose import JWTError
 
 from app.database import get_db
 from app.services.auth_service import decode_access_token, is_admin_email
-from app.services.roles import has_permission, is_staff_role, resolve_role
+from app.services.roles import has_permission, resolve_role
 
 logger = logging.getLogger("lyribotix.auth")
 security = HTTPBearer()
@@ -61,19 +61,14 @@ async def get_current_user(
             detail="This account is suspended. Contact support.",
         )
 
-    # Return a shallow copy with token facts attached (does not change DB).
+    # Return a shallow copy with the resolved role attached (does not change DB).
     current = dict(user)
-    current["_two_factor_verified"] = bool(payload.get("two_factor"))
     current["_role"] = resolve_role(current, is_admin_email)
     return current
 
 
 def permission_required(permission: str):
-    """Dependency factory: caller must hold the given permission.
-
-    Staff roles must also have two-factor authentication enabled and must
-    have signed in with a valid authenticator code.
-    """
+    """Dependency factory: caller must hold the given permission."""
     async def dependency(current_user=Depends(get_current_user)):
         role = current_user.get("_role") or resolve_role(current_user, is_admin_email)
         if not has_permission(role, permission):
@@ -81,17 +76,6 @@ def permission_required(permission: str):
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You do not have permission to do this.",
             )
-        if is_staff_role(role):
-            if not current_user.get("two_factor_enabled"):
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Two-factor authentication must be enabled for staff accounts before using admin tools.",
-                )
-            if not current_user.get("_two_factor_verified"):
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Two-factor authentication code required. Sign in again with your authenticator code.",
-                )
         return current_user
     return dependency
 
@@ -106,16 +90,6 @@ async def get_admin_user(current_user=Depends(get_current_user)):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin access required.",
-        )
-    if not current_user.get("two_factor_enabled"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Two-factor authentication must be enabled for staff accounts before using admin tools.",
-        )
-    if not current_user.get("_two_factor_verified"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Two-factor authentication code required. Sign in again with your authenticator code.",
         )
     return current_user
 

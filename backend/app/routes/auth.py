@@ -4,9 +4,6 @@ POST /auth/signup
 POST /auth/login
 GET  /auth/me
 PUT  /auth/me
-POST /auth/2fa/setup
-POST /auth/2fa/enable
-POST /auth/2fa/disable
 POST /auth/accept-invite
 POST /auth/request-password-reset
 POST /auth/reset-password
@@ -27,8 +24,6 @@ from app.schemas.schemas import (
     ResetPasswordRequest,
     SignupRequest,
     TokenResponse,
-    TwoFactorDisableRequest,
-    TwoFactorEnableRequest,
     UpdateProfileRequest,
     UserPublic,
 )
@@ -46,16 +41,9 @@ from app.services.roles import (
     ROLE_USER,
     ROLES,
     STAFF_ROLES,
-    is_staff_role,
     resolve_role,
 )
-from app.services.security import (
-    generate_secret,
-    hash_token,
-    new_token,
-    otpauth_uri,
-    verify_totp,
-)
+from app.services.security import hash_token, new_token
 from app.middleware.rate_limiter import _check, rate_limit
 from app.utils.helpers import new_id
 
@@ -77,8 +65,6 @@ def _public_user(user: dict) -> UserPublic:
         is_admin=role in STAFF_ROLES,
         role=role,
         suspended=bool(user.get("suspended")),
-        two_factor_enabled=bool(user.get("two_factor_enabled")),
-        two_factor_required=is_staff_role(role),
         privacy_consent=bool(user.get("privacy_consent", True)),
         activity_consent=bool(user.get("activity_consent", True)),
         promo_opt_out=bool(user.get("promo_opt_out", False)),
@@ -86,8 +72,8 @@ def _public_user(user: dict) -> UserPublic:
     )
 
 
-def _issue_token(user: dict, two_factor_verified: bool = False) -> str:
-    return create_access_token(str(user["_id"]), two_factor=two_factor_verified)
+def _issue_token(user: dict) -> str:
+    return create_access_token(str(user["_id"]))
 
 
 @router.post("/signup", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
@@ -117,7 +103,6 @@ async def signup(
         "role":            ROLE_USER,
         "is_admin":        False,
         "suspended":       False,
-        "two_factor_enabled": False,
         "privacy_consent": privacy_consent,
         "privacy_consent_at": now,
         "activity_consent": activity_consent,
@@ -184,27 +169,12 @@ async def login(
         patch["role"] = ROLE_SUPER_ADMIN
         patch["is_admin"] = True
 
-    two_factor_verified = False
-    if user.get("two_factor_enabled"):
-        if not payload.totp_code:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Two-factor code required.",
-            )
-        secret = user.get("two_factor_secret") or ""
-        if not verify_totp(secret, payload.totp_code):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid two-factor code.",
-            )
-        two_factor_verified = True
-
     patch["last_login_at"] = datetime.now(timezone.utc)
     await db.users.update_one({"_id": user["_id"]}, {"$set": patch})
     user.update(patch)
 
-    token = _issue_token(user, two_factor_verified=two_factor_verified)
-    logger.info("User logged in: %s (role=%s, 2fa=%s)", user["email"], role, two_factor_verified)
+    token = _issue_token(user)
+    logger.info("User logged in: %s (role=%s)", user["email"], role)
     return TokenResponse(access_token=token, user=_public_user(user))
 
 
@@ -257,94 +227,6 @@ async def update_me(
 
     updated = await db.users.find_one({"_id": user_id})
     return _public_user(updated or {**current_user, **patch})
-
-
-# ── Two-factor authentication ────────────────────────────────────────────────
-
-@router.post("/2fa/setup")
-async def two_factor_setup(
-    db=Depends(get_db),
-    current_user=Depends(get_current_user),
-):
-    if current_user.get("two_factor_enabled"):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Two-factor authentication is already enabled.",
-        )
-    secret = generate_secret()
-    await db.users.update_one(
-        {"_id": current_user["_id"]},
-        {"$set": {
-            "two_factor_pending_secret": secret,
-            "two_factor_pending_at": datetime.now(timezone.utc),
-        }},
-    )
-    return {
-        "secret": secret,
-        "manual_entry_key": secret,
-        "otpauth_uri": otpauth_uri(secret, current_user.get("email", "")),
-        "digits": 6,
-        "period": 30,
-        "message": "Add this key to your authenticator app, then enter the 6-digit code to enable.",
-    }
-
-
-@router.post("/2fa/enable", response_model=TokenResponse)
-async def two_factor_enable(
-    payload: TwoFactorEnableRequest,
-    db=Depends(get_db),
-    current_user=Depends(get_current_user),
-):
-    user = await db.users.find_one({"_id": current_user["_id"]})
-    if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
-    if user.get("two_factor_enabled"):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Two-factor authentication is already enabled.")
-    secret = user.get("two_factor_pending_secret")
-    if not secret:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Start two-factor setup first.")
-    if not verify_totp(secret, payload.code):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid two-factor code.")
-    now = datetime.now(timezone.utc)
-    await db.users.update_one(
-        {"_id": user["_id"]},
-        {
-            "$set": {
-                "two_factor_enabled": True,
-                "two_factor_secret": secret,
-                "two_factor_enabled_at": now,
-            },
-            "$unset": {"two_factor_pending_secret": "", "two_factor_pending_at": ""},
-        },
-    )
-    user.update({"two_factor_enabled": True, "two_factor_secret": secret})
-    await write_audit(current_user, "2fa.enabled", target_type="user", target_id=str(user["_id"]))
-    # The code was just verified, so the new token is fully authenticated.
-    token = _issue_token(user, two_factor_verified=True)
-    return TokenResponse(access_token=token, user=_public_user(user))
-
-
-@router.post("/2fa/disable")
-async def two_factor_disable(
-    payload: TwoFactorDisableRequest,
-    db=Depends(get_db),
-    current_user=Depends(get_current_user),
-):
-    user = await db.users.find_one({"_id": current_user["_id"]})
-    if not user or not verify_password(payload.password, user.get("hashed_password") or ""):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Password is incorrect.")
-    if user.get("two_factor_enabled"):
-        if not payload.code or not verify_totp(user.get("two_factor_secret") or "", payload.code):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid two-factor code.")
-        await db.users.update_one(
-            {"_id": user["_id"]},
-            {
-                "$set": {"two_factor_enabled": False},
-                "$unset": {"two_factor_secret": "", "two_factor_pending_secret": ""},
-            },
-        )
-        await write_audit(current_user, "2fa.disabled", target_type="user", target_id=str(user["_id"]))
-    return {"status": "disabled"}
 
 
 # ── Invites and password resets ──────────────────────────────────────────────

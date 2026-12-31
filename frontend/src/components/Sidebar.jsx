@@ -51,7 +51,6 @@ export default function Sidebar() {
               className={`sidebar-link${active ? " active" : ""}`}
               onClick={() => navigate(item.id)}
               aria-label={item.label}
-              aria-title={item.label}
               title={item.label}
               aria-current={active ? "page" : undefined}
             >

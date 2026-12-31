@@ -1,8 +1,8 @@
 """
 LyriBotix - Privacy service: data export and account deletion.
 
-Passwords, password hashes, 2FA secrets and tokens are never included in
-exports and are removed when an account is deleted.
+Passwords, password hashes and tokens are never included in exports and
+are removed when an account is deleted.
 """
 
 from datetime import datetime, timezone
@@ -32,8 +32,6 @@ COLLECTIONS_BY_USER = [
 SENSITIVE_FIELDS = {
     "hashed_password",
     "password",
-    "two_factor_secret",
-    "two_factor_pending_secret",
     "invite_token_hash",
     "reset_token_hash",
     "_id",

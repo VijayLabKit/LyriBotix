@@ -71,7 +71,20 @@ export default function LibraryScreen() {
   };
 
   return (
-    <div>
+    <div className="library-page">
+      <div className="section-head tight library-head">
+        <h1 className="section-title">Library</h1>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => {
+            setTab("Playlists");
+            setCreating((v) => !v);
+          }}
+        >
+          {creating ? "Cancel" : "New"}
+        </button>
+      </div>
       <div className="library-tabs" role="tablist" aria-label="Library sections">
         <button
           role="tab"

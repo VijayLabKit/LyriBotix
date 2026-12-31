@@ -17,7 +17,6 @@ class SignupRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=1, max_length=128)
-    totp_code: Optional[str] = Field(None, max_length=12)
 
 
 class UserPublic(BaseModel):
@@ -29,8 +28,6 @@ class UserPublic(BaseModel):
     is_admin: bool = False
     role: str = "user"
     suspended: bool = False
-    two_factor_enabled: bool = False
-    two_factor_required: bool = False
     privacy_consent: bool = False
     activity_consent: bool = True
     promo_opt_out: bool = False
@@ -79,7 +76,6 @@ class AdminUserOut(BaseModel):
     is_admin: bool = False
     role: str = "user"
     suspended: bool = False
-    two_factor_enabled: bool = False
     created_at: datetime
     last_login_at: Optional[datetime] = None
     last_active_at: Optional[datetime] = None
@@ -473,7 +469,7 @@ class SearchPatternsOut(BaseModel):
     recent_queries: List[str] = []
 
 
-# ─── Privacy, 2FA and auth completion ────────────────────────────────────────
+# ─── Privacy and auth completion ─────────────────────────────────────────────
 
 class ConsentUpdateRequest(BaseModel):
     activity_consent: Optional[bool] = None
@@ -482,15 +478,6 @@ class ConsentUpdateRequest(BaseModel):
 
 class DeleteAccountRequest(BaseModel):
     password: str = Field(..., min_length=1, max_length=128)
-
-
-class TwoFactorEnableRequest(BaseModel):
-    code: str = Field(..., min_length=6, max_length=12)
-
-
-class TwoFactorDisableRequest(BaseModel):
-    password: str = Field(..., min_length=1, max_length=128)
-    code: Optional[str] = Field(None, max_length=12)
 
 
 class AcceptInviteRequest(BaseModel):

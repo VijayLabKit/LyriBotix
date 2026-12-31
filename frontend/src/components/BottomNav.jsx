@@ -19,7 +19,7 @@ const ITEMS = [
   { id: "home", label: "Home", icon: Home },
   { id: "search", label: "Search", icon: Search },
   { id: "library", label: "Library", icon: Library },
-  { id: "notifications", label: "Notifications", icon: Bell },
+  { id: "notifications", label: "Alerts", icon: Bell },
 ];
 const LIBRARY_PAGES = new Set(["library", "liked", "playlists", "playlist", "artist"]);
 const MORE_PAGES = new Set(["chat", "dna", "analytics", "admin"]);

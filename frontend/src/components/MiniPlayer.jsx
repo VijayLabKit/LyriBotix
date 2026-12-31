@@ -38,7 +38,7 @@ export default function MiniPlayer() {
           togglePlay();
         }}
       >
-        <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true">
+        <svg className="mini-ring-svg" width="48" height="48" viewBox="0 0 48 48" aria-hidden="true">
           <circle className="mini-ring-track" cx="24" cy="24" r={radius} />
           <circle
             className="mini-ring-progress"

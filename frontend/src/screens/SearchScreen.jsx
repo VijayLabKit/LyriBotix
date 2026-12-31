@@ -3,10 +3,14 @@ import { Search, X } from "lucide-react";
 import { searchMusic } from "../api";
 import { useApp } from "../hooks/useApp";
 import { usePlayer } from "../hooks/usePlayer";
+import { MOOD_COLORS } from "../theme";
 import { extractList } from "../utils/song";
 import AlbumArt from "../components/AlbumArt";
+import CategoryTile from "../components/CategoryTile";
 import TrackRow from "../components/TrackRow";
 import { EmptyState, ErrorState, SkeletonRows } from "../components/StateViews";
+
+const MOODS = Object.keys(MOOD_COLORS);
 
 export default function SearchScreen() {
   const { playTrack } = usePlayer();
@@ -57,14 +61,14 @@ export default function SearchScreen() {
   const visibleRecents = showAllRecent ? recentSearches : recentSearches.slice(0, 5);
 
   return (
-    <div>
+    <div className="search-page">
       <div className="search-row">
         <div className="search-with-icon">
           <Search size={18} />
           <input
             type="search"
             className="input-pill"
-            placeholder="Songs, artists, moods..."
+            placeholder="Search tracks, artists, moods..."
             value={searchQuery}
             autoFocus
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -85,7 +89,7 @@ export default function SearchScreen() {
 
       {!searchQuery.trim() ? (
         <>
-          <div className="section-head">
+          <div className="section-head tight">
             <h2 className="section-title">Recent Searches</h2>
             {recentSearches.length > 5 && (
               <button className="link-action" onClick={() => setShowAllRecent((v) => !v)}>
@@ -94,7 +98,7 @@ export default function SearchScreen() {
             )}
           </div>
           {recentSearches.length ? (
-            <div>
+            <div className="recent-search-list">
               {visibleRecents.map((item) => {
                 const q = typeof item === "string" ? item : item.query;
                 const image = typeof item === "string" ? null : item.image;
@@ -104,7 +108,7 @@ export default function SearchScreen() {
                       className="recent-search-btn"
                       onClick={() => setSearchQuery(q)}
                     >
-                      <AlbumArt image={image} size={40} radius="4px" />
+                      <AlbumArt image={image} size={40} radius="8px" />
                       <span className="row-title recent-label">{q}</span>
                     </button>
                     <button
@@ -121,26 +125,47 @@ export default function SearchScreen() {
           ) : (
             <EmptyState message="Your recent searches will appear here." />
           )}
+
+          <div className="section-head">
+            <h2 className="section-title">Browse by Mood</h2>
+          </div>
+          <div className="category-grid">
+            {MOODS.map((mood, i) => (
+              <CategoryTile
+                key={mood}
+                mood={mood}
+                index={i}
+                onClick={(m) => navigate("mood-mix", { mood: m })}
+              />
+            ))}
+          </div>
         </>
       ) : (
         <>
-          <div className="section-head">
-            <h2 className="section-title">Results</h2>
+          <div className="section-head tight">
+            <h2 className="section-title search-results-title">
+              Results for &ldquo;{searchQuery.trim()}&rdquo;
+            </h2>
+            {visibleResults.length > 0 && (
+              <span className="sub-title">
+                {visibleResults.length} {visibleResults.length === 1 ? "track" : "tracks"}
+              </span>
+            )}
           </div>
           {visibleLoading ? (
             <SkeletonRows count={5} />
           ) : visibleError ? (
             <ErrorState message={visibleError} />
           ) : visibleResults.length ? (
-            <div className="track-list">
+            <div className="track-list search-results-list">
               {visibleResults.map((song, i) => (
                 <TrackRow
                   key={song.id || i}
                   song={song}
                   index={i}
-                  list={[song]}
+                  list={visibleResults}
                   showMood
-                  onPlay={(s) => playTrack(s, [s], { source: "search", searchQuery })}
+                  onPlay={(s) => playTrack(s, visibleResults, { source: "search", searchQuery })}
                 />
               ))}
             </div>

@@ -28,12 +28,19 @@ const MOOD_ICONS = {
 export default function CategoryTile({ mood, selected = false, onClick }) {
   const data = MOOD_COLORS[mood] || MOOD_COLORS.calm;
   const Icon = MOOD_ICONS[mood] || Waves;
+  const image = `/moods/${mood}.svg`;
 
   return (
     <button
       type="button"
       className={`category-tile${selected ? " selected" : ""}`}
-      style={{ background: data.color, "--tile-tint": data.tint }}
+      style={{
+        backgroundColor: data.color,
+        backgroundImage: `linear-gradient(180deg, rgba(17, 14, 24, 0.08) 0%, rgba(17, 14, 24, 0.78) 100%), url("${image}")`,
+        backgroundSize: "cover",
+        backgroundPosition: "center",
+        "--tile-tint": data.tint,
+      }}
       onClick={() => onClick?.(mood)}
     >
       <span className="tile-icon" aria-hidden="true">
