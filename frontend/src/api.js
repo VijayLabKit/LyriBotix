@@ -400,3 +400,7 @@ export async function getAdminOverview() {
 export async function getAdminUsers(limit = 50, offset = 0) {
   return apiRequest(`/admin/users?limit=${limit}&offset=${offset}`);
 }
+
+export async function getAdminLogins(limit = 50, offset = 0) {
+  return apiRequest(`/admin/logins?limit=${limit}&offset=${offset}`);
+}

@@ -4,7 +4,7 @@ import MoodBadge from "./MoodBadge";
 import TrackMenu from "./TrackMenu";
 import { useApp } from "../hooks/useApp";
 import { usePlayer } from "../hooks/usePlayer";
-import { formatSec, songId } from "../utils/song";
+import { songId } from "../utils/song";
 
 export default function TrackRow({ song, index, list, showMood = false, menuItems = [], onPlay }) {
   const { isLiked, toggleLike, setAddToPlaylistTrack } = useApp();
@@ -62,11 +62,6 @@ export default function TrackRow({ song, index, list, showMood = false, menuItem
         </div>
       </div>
       <div className="track-row-actions">
-        {Number(song.duration || song.duration_seconds) > 0 && (
-          <span className="sub-title track-duration">
-            {formatSec(song.duration || song.duration_seconds)}
-          </span>
-        )}
         <button
           className="btn-icon"
           aria-label={liked ? "Unlike" : "Like"}

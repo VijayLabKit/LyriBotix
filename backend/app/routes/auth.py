@@ -16,7 +16,7 @@ from pymongo.errors import DuplicateKeyError
 
 from app.config import get_settings
 from app.database import get_db
-from app.dependencies import get_current_user
+from app.dependencies import client_ip, get_current_user
 from app.schemas.schemas import (
     AcceptInviteRequest,
     LoginRequest,
@@ -76,6 +76,22 @@ def _issue_token(user: dict) -> str:
     return create_access_token(str(user["_id"]))
 
 
+async def _log_login(db, user: dict, request: Request, event: str = "login") -> None:
+    """Store a login event so the admin panel can list user logins."""
+    try:
+        await db.login_events.insert_one({
+            "_id": new_id(),
+            "user_id": str(user["_id"]),
+            "name": user.get("name", ""),
+            "email": user.get("email", ""),
+            "event": event,
+            "ip": client_ip(request),
+            "at": datetime.now(timezone.utc),
+        })
+    except Exception:
+        logger.warning("Could not log login event for user %s", user.get("_id"), exc_info=True)
+
+
 @router.post("/signup", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def signup(
     payload: SignupRequest,
@@ -111,6 +127,7 @@ async def signup(
         "created_at":      now,
         "last_login_at":   now,
         "last_active_at":  now,
+        "login_count":     1,
     }
     try:
         await db.users.insert_one(new_user)
@@ -123,6 +140,7 @@ async def signup(
         await refresh_default_playlists(db, new_user["_id"])
     except Exception:
         pass
+    await _log_login(db, new_user, request, "signup")
     token = _issue_token(new_user)
     logger.info("New user registered: %s", new_user["email"])
     return TokenResponse(access_token=token, user=_public_user(new_user))
@@ -173,8 +191,10 @@ async def login(
     now = datetime.now(timezone.utc)
     patch["last_login_at"] = now
     patch["last_active_at"] = now
+    patch["login_count"] = int(user.get("login_count") or 0) + 1
     await db.users.update_one({"_id": user["_id"]}, {"$set": patch})
     user.update(patch)
+    await _log_login(db, user, request, "login")
 
     token = _issue_token(user)
     logger.info("User logged in: %s (role=%s)", user["email"], role)
@@ -261,6 +281,7 @@ async def accept_invite(
         "last_active_at": now,
         "role": role,
         "is_admin": role in STAFF_ROLES,
+        "login_count": int(user.get("login_count") or 0) + 1,
     }
     await db.users.update_one(
         {"_id": user["_id"]},
@@ -271,6 +292,7 @@ async def accept_invite(
         await refresh_default_playlists(db, str(user["_id"]))
     except Exception:
         pass
+    await _log_login(db, user, request, "invite")
     token = _issue_token(user)
     return TokenResponse(access_token=token, user=_public_user(user))
 

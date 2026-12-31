@@ -1,4 +1,4 @@
-import { Home, Search, Library, MessageCircle, LogOut, Brain, BarChart2, ListMusic, Shield, Bell } from "lucide-react";
+import { Home, Search, Library, MessageCircle, LogOut, BarChart2, Shield, Bell } from "lucide-react";
 import { useApp } from "../hooks/useApp";
 import { LyriBotixLogo } from "./LyriBotixLogo";
 import UserAvatar from "./UserAvatar";
@@ -7,10 +7,8 @@ const NAV = [
   { id: "home", label: "Home", icon: Home },
   { id: "search", label: "Search", icon: Search },
   { id: "library", label: "Library", icon: Library },
-  { id: "playlists", label: "Playlists", icon: ListMusic },
   { id: "chat", label: "AI Chat", icon: MessageCircle },
-  { id: "dna", label: "Music DNA", icon: Brain },
-  { id: "analytics", label: "Analytics", icon: BarChart2 },
+  { id: "insights", label: "Insights", icon: BarChart2 },
   { id: "notifications", label: "Notifications", icon: Bell },
 ];
 const LIBRARY_PAGES = new Set(["library", "liked", "playlists", "playlist", "artist"]);
@@ -44,7 +42,7 @@ export default function Sidebar() {
             !profileOpen &&
             (activePage === item.id ||
               (item.id === "library" && LIBRARY_PAGES.has(activePage)) ||
-              (item.id === "playlists" && activePage === "playlist"));
+              (item.id === "insights" && (activePage === "dna" || activePage === "analytics")));
           return (
             <button
               key={item.id}

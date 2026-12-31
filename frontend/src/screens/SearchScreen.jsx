@@ -3,14 +3,11 @@ import { Search, X } from "lucide-react";
 import { searchMusic } from "../api";
 import { useApp } from "../hooks/useApp";
 import { usePlayer } from "../hooks/usePlayer";
-import { MOOD_COLORS } from "../theme";
 import { extractList } from "../utils/song";
 import AlbumArt from "../components/AlbumArt";
-import CategoryTile from "../components/CategoryTile";
 import TrackRow from "../components/TrackRow";
 import { EmptyState, ErrorState, SkeletonRows } from "../components/StateViews";
 
-const MOODS = Object.keys(MOOD_COLORS);
 const PAGE_SIZE = 50;
 const MAX_RESULTS = 100;
 
@@ -144,19 +141,6 @@ export default function SearchScreen() {
             <EmptyState message="Your recent searches will appear here." />
           )}
 
-          <div className="section-head">
-            <h2 className="section-title">Browse by Mood</h2>
-          </div>
-          <div className="category-grid">
-            {MOODS.map((mood, i) => (
-              <CategoryTile
-                key={mood}
-                mood={mood}
-                index={i}
-                onClick={(m) => navigate("mood-mix", { mood: m })}
-              />
-            ))}
-          </div>
         </>
       ) : (
         <>

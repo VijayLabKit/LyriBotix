@@ -15,7 +15,7 @@ function openLink(link, navigate) {
   if (!clean) return;
   const [path, query = ""] = clean.split("?");
   if (path === "notifications") return;
-  const known = ["home", "search", "library", "liked", "playlists", "chat", "dna", "analytics", "admin", "mood-mix"];
+  const known = ["home", "search", "library", "liked", "playlists", "chat", "insights", "dna", "analytics", "admin", "mood-mix"];
   if (known.includes(path)) {
     const options = {};
     const params = new URLSearchParams(query);

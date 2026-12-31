@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import {
   BarChart2,
   Bell,
-  Brain,
   Home,
   Library,
   LogOut,
@@ -22,7 +21,7 @@ const ITEMS = [
   { id: "notifications", label: "Alerts", icon: Bell },
 ];
 const LIBRARY_PAGES = new Set(["library", "liked", "playlists", "playlist", "artist"]);
-const MORE_PAGES = new Set(["chat", "dna", "analytics", "admin"]);
+const MORE_PAGES = new Set(["chat", "insights", "dna", "analytics", "admin"]);
 
 export default function BottomNav() {
   const { activePage, navigate, setProfileOpen, currentUser, logout, confirm } = useApp();
@@ -37,8 +36,7 @@ export default function BottomNav() {
 
   const moreItems = [
     { id: "chat", label: "AI Chat", icon: MessageCircle },
-    { id: "dna", label: "Music DNA", icon: Brain },
-    { id: "analytics", label: "Analytics", icon: BarChart2 },
+    { id: "insights", label: "Insights", icon: BarChart2 },
   ];
   const go = (page) => {
     setMoreOpen(false);

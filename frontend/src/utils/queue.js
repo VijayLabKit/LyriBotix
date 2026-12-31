@@ -9,14 +9,50 @@ export function trackId(song) {
   return String(song?.id ?? song?.song_id ?? "");
 }
 
+/**
+ * Base title key so remixes, covers, lofi and "From ..." versions of the
+ * same song share one key. The queue uses it to avoid playing the same song
+ * several times in a row with different track IDs.
+ */
+const VARIANT_WORDS = new Set([
+  "lofi", "lo", "fi", "remix", "mix", "mashup", "slowed", "reverb", "reverbed",
+  "cover", "teaser", "instrumental", "karaoke", "version", "live", "audio",
+  "lyric", "lyrics", "video", "remastered", "female", "male", "duet", "reprise",
+]);
+
+export function titleKey(song) {
+  const raw = String(song?.title ?? song?.name ?? song?.song_title ?? "").toLowerCase();
+  let title = raw
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/\[[^\]]*\]/g, " ")
+    .split(/\s[-–—]\s|\s\|\s/)[0]
+    .replace(/\b(feat|ft|featuring|with)\b.*$/, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+  if (!title) title = raw.replace(/[^a-z0-9]+/g, " ").trim();
+  const kept = title.split(" ").filter((token) => token && !VARIANT_WORDS.has(token));
+  return kept.length ? kept.join(" ") : title;
+}
+
 export function buildQueue(song, list) {
   if (!song) return [];
   const id = trackId(song);
+  const currentKey = titleKey(song);
   const validList = Array.isArray(list) ? list.filter(Boolean) : [];
   if (validList.length <= 1) return [song];
-  const existingIndex = validList.findIndex((item) => trackId(item) === id);
-  if (existingIndex === -1) return [song, ...validList];
-  return validList;
+  const seenIds = new Set([id]);
+  const seenTitles = new Set(currentKey ? [currentKey] : []);
+  const out = [song];
+  for (const item of validList) {
+    const itemId = trackId(item);
+    if (!itemId || seenIds.has(itemId)) continue;
+    seenIds.add(itemId);
+    const key = titleKey(item);
+    if (key && seenTitles.has(key)) continue;
+    if (key) seenTitles.add(key);
+    out.push(item);
+  }
+  return out;
 }
 
 export function addToManualQueue(manualQueue, song, mode = "add") {
@@ -35,10 +71,14 @@ export function removeFromManualQueue(manualQueue, song) {
 export function appendAutofill(queue, songs, max = 30) {
   const next = Array.isArray(queue) ? [...queue] : [];
   const seen = new Set(next.map(trackId));
+  const seenTitles = new Set(next.map(titleKey).filter(Boolean));
   for (const song of songs || []) {
     const id = trackId(song);
     if (!id || seen.has(id)) continue;
     seen.add(id);
+    const key = titleKey(song);
+    if (key && seenTitles.has(key)) continue;
+    if (key) seenTitles.add(key);
     next.push(song);
     if (next.length >= max) break;
   }
@@ -51,11 +91,15 @@ export function blendAutofill(queue, songs, currentId, { every = 3, max = 60 } =
   const head = index >= 0 ? base.slice(0, index + 1) : [];
   const tail = index >= 0 ? base.slice(index + 1) : base;
   const seen = new Set([...head, ...tail].map(trackId));
+  const seenTitles = new Set([...head, ...tail].map(titleKey).filter(Boolean));
   const additions = [];
   for (const song of songs || []) {
     const id = trackId(song);
     if (!id || seen.has(id)) continue;
     seen.add(id);
+    const key = titleKey(song);
+    if (key && seenTitles.has(key)) continue;
+    if (key) seenTitles.add(key);
     additions.push(song);
     if (additions.length >= 10) break;
   }
@@ -124,10 +168,28 @@ export function pickNext({
     return { song: q[pick], manualQueue: manual, wrapped: false };
   }
 
-  if (index >= 0 && index < q.length - 1) {
-    return { song: q[index + 1], manualQueue: manual, wrapped: false };
+  const currentKey = titleKey(q[index]);
+  const hasDifferentTitle = (song) => {
+    const key = titleKey(song);
+    return !currentKey || !key || key !== currentKey;
+  };
+
+  if (index >= 0) {
+    for (let i = index + 1; i < q.length; i += 1) {
+      const song = q[i];
+      if (trackId(song) !== currentId && hasDifferentTitle(song)) {
+        return { song, manualQueue: manual, wrapped: false };
+      }
+    }
   }
   if (!auto || repeat === "all") {
+    const start = index >= 0 ? 0 : 0;
+    for (let i = start; i < q.length; i += 1) {
+      const song = q[i];
+      if (trackId(song) !== currentId && hasDifferentTitle(song)) {
+        return { song, manualQueue: manual, wrapped: true };
+      }
+    }
     return { song: q[0], manualQueue: manual, wrapped: true };
   }
   return { song: null, manualQueue: manual, wrapped: false };

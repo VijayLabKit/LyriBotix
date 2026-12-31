@@ -24,8 +24,7 @@ import PlaylistScreen from "./screens/PlaylistScreen";
 import PlaylistsScreen from "./screens/PlaylistsScreen";
 import MoodMixScreen from "./screens/MoodMixScreen";
 import ChatScreen from "./screens/ChatScreen";
-import MusicDnaScreen from "./screens/MusicDnaScreen";
-import AnalyticsScreen from "./screens/AnalyticsScreen";
+import InsightsScreen from "./screens/InsightsScreen";
 import ArtistScreen from "./screens/ArtistScreen";
 import ProfileScreen from "./screens/ProfileScreen";
 import AdminScreen from "./screens/AdminScreen";
@@ -44,8 +43,9 @@ function ActiveScreen() {
     case "playlist": return <PlaylistScreen playlistId={selectedPlaylistId} />;
     case "mood-mix": return <MoodMixScreen />;
     case "chat": return <ChatScreen />;
-    case "dna": return <MusicDnaScreen />;
-    case "analytics": return <AnalyticsScreen />;
+    case "insights":
+    case "dna":
+    case "analytics": return <InsightsScreen />;
     case "artist": return <ArtistScreen />;
     case "admin": return currentUser?.is_admin ? <AdminScreen /> : <HomeScreen />;
     case "notifications": return <NotificationsScreen />;

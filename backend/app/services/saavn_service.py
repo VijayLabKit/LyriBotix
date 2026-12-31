@@ -15,9 +15,12 @@ Features:
 import asyncio
 import base64
 import html
+import json
 import logging
 import random
 import re
+import urllib.parse
+import urllib.request
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -391,23 +394,198 @@ async def _artist_other_top_songs(
     return [item for item in items if isinstance(item, dict)]
 
 
+GENIUS_SEARCH_URL = "https://genius.com/api/search/multi"
+
+
+def _looks_like_lyric_query(query: str) -> bool:
+    tokens = _search_tokens(query)
+    return len(tokens) >= 3 and len(query.strip()) >= 12
+
+
+def _clean_lyric_title(value: Any) -> str:
+    text = html.unescape(str(value or ""))
+    text = re.split(r"\s+by\s+", text, flags=re.IGNORECASE)[0]
+    text = re.sub(r"\s*[\(\[][^\)\]]*(romanized|remix|version|from)[^\)\]]*[\)\]]", " ", text, flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", text).strip(" -–—|")
+
+
+def _genius_search_sync(query: str) -> Optional[Dict[str, Any]]:
+    url = f"{GENIUS_SEARCH_URL}?{urllib.parse.urlencode({'q': query.strip()})}"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "Mozilla/5.0 LyriBotix/1.0",
+            "Accept": "application/json",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=5) as res:  # noqa: S310
+        status = getattr(res, "status", 200)
+        if status != 200:
+            return None
+        return json.loads(res.read().decode("utf-8", "ignore"))
+
+
+async def _genius_lyric_targets(query: str) -> List[Dict[str, str]]:
+    """Resolve a lyric line to the real song title and artist via Genius search."""
+    try:
+        payload = await asyncio.wait_for(
+            asyncio.to_thread(_genius_search_sync, query),
+            timeout=5.5,
+        )
+    except Exception as exc:
+        logger.debug("Genius lyric lookup failed: %s", exc)
+        return []
+    if not isinstance(payload, dict):
+        return []
+
+    sections = (payload.get("response") or {}).get("sections") or []
+    hits: List[tuple[int, Dict[str, Any]]] = []
+    for section in sections:
+        if not isinstance(section, dict):
+            continue
+        if section.get("type") not in ("top_hit", "song", "lyric"):
+            continue
+        for hit in section.get("hits") or []:
+            if not isinstance(hit, dict) or hit.get("type") != "song":
+                continue
+            result = hit.get("result") or {}
+            if isinstance(result, dict):
+                hits.append((int(hit.get("matched_words") or 0), result))
+    hits.sort(key=lambda item: item[0], reverse=True)
+
+    targets: List[Dict[str, str]] = []
+    seen = set()
+    for matched, result in hits[:6]:
+        if matched < 3:
+            continue
+        raw_title = html.unescape(str(result.get("title") or "")).strip()
+        artist = html.unescape(str(result.get("artist_names") or "")).strip()
+        if " - " in raw_title:
+            left, right = raw_title.split(" - ", 1)
+            if not artist or "genius" in artist.lower():
+                artist = left
+            raw_title = right
+        title = _clean_lyric_title(raw_title)
+        artist = html.unescape(str((result.get("primary_artist") or {}).get("name") or artist))
+        if "genius" in artist.lower() and " - " in html.unescape(str(result.get("full_title") or "")):
+            full = _clean_lyric_title(result.get("full_title"))
+            if " - " in full:
+                artist = full.split(" - ", 1)[0]
+        artist = re.split(r"\s*\(ft\.?|\s+feat\.?|\s+ft\.?\s|\s+with\s", artist, maxsplit=1, flags=re.IGNORECASE)[0]
+        artist = re.sub(r"\s+", " ", artist).strip(" -–—|")
+        if not title or "genius" in artist.lower():
+            # Keep the parsed artist from the title when Genius lists a translator.
+            if " - " in html.unescape(str(result.get("title") or "")):
+                artist = _clean_lyric_title(str(result.get("title")).split(" - ", 1)[0])
+            else:
+                artist = ""
+        if not title:
+            continue
+        key = (title.lower(), artist.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        targets.append({"title": title, "artist": artist})
+        if len(targets) >= 3:
+            break
+    return targets
+
+
+VARIANT_TITLE_WORDS = {
+    "lofi", "lo", "fi", "remix", "mix", "mashup", "slowed", "reverb", "reverbed",
+    "cover", "teaser", "instrumental", "karaoke", "version", "live", "audio",
+    "lyric", "lyrics", "video", "remastered", "female", "male", "duet", "reprise",
+}
+
+
+def _base_title_key(title: Any) -> str:
+    text = _plain_text(title)
+    text = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", text)
+    text = re.split(r"\s[-–—]\s|\s\|\s", text)[0]
+    text = re.sub(r"\b(feat|ft|featuring|with)\b.*$", " ", text)
+    tokens = [tok for tok in _search_tokens(text) if tok not in VARIANT_TITLE_WORDS]
+    return " ".join(tokens) or " ".join(_search_tokens(text))
+
+
+def _lyric_target_bonus(song: Dict[str, Any], targets: List[Dict[str, str]]) -> float:
+    if not targets:
+        return 0.0
+    title = " ".join(_search_tokens(song.get("title")))
+    raw_title = _plain_text(song.get("title"))
+    artist = " ".join(_search_tokens(song.get("artist")))
+    artist_tokens = set(artist.split())
+    best = 0.0
+    for target in targets:
+        wanted_title = " ".join(_search_tokens(target.get("title")))
+        if not wanted_title or not title:
+            continue
+        score = 0.0
+        if title == wanted_title:
+            score += 220
+        elif title.startswith(wanted_title) or wanted_title in title:
+            score += 160
+        elif title in wanted_title:
+            score += 110
+        else:
+            shared = set(title.split()) & set(wanted_title.split())
+            score += 25 * len(shared)
+        artist_tokens_wanted = [t for t in _search_tokens(target.get("artist")) if len(t) >= 3]
+        if artist_tokens_wanted:
+            hits = sum(1 for tok in artist_tokens_wanted if tok in artist_tokens)
+            if hits == len(artist_tokens_wanted):
+                score += 80
+            elif hits:
+                score += 30 * hits / len(artist_tokens_wanted)
+        # Prefer the original song over teasers, remixes, lofi flips and covers.
+        if any(word in raw_title for word in ("teaser", "lofi", "remix", "cover", "mashup", "instrumental", "karaoke", "slowed", "reverb")):
+            score -= 70
+        elif "version" in raw_title or "from \"" in raw_title:
+            score -= 15
+        best = max(best, score)
+    return best
+
+
 async def search_tracks(query: str, limit: int = 12, deep: bool = False) -> List[Dict[str, Any]]:
     """Search JioSaavn across multiple pages and rank matches by relevance."""
     if not query or not query.strip():
         return []
 
     target = max(1, min(int(limit or 12), 240))
+    lyric_targets: List[Dict[str, str]] = []
     if deep:
-        search_raw, artist = await asyncio.gather(
+        want_lyrics = _looks_like_lyric_query(query)
+        results = await asyncio.gather(
             _fetch_search_pages(query, target),
             _find_artist(query),
+            _genius_lyric_targets(query) if want_lyrics else asyncio.sleep(0, result=[]),
         )
+        search_raw = results[0] or []
+        artist = results[1]
+        lyric_targets = results[2] or []
+        # An artist name query is not a lyric query.
+        if artist is not None:
+            lyric_targets = []
         artist_raw = await _artist_other_top_songs(
             artist,
             search_raw[0] if search_raw else None,
             target,
         )
-        raw_items = artist_raw + search_raw
+        lyric_raw: List[Dict[str, Any]] = []
+        if lyric_targets:
+            lyric_queries = []
+            for item in lyric_targets[:2]:
+                text = f"{item['title']} {item['artist']}".strip()
+                if text and text.lower() != query.strip().lower():
+                    lyric_queries.append(text)
+            if lyric_queries:
+                batches = await asyncio.gather(
+                    *[_fetch_search_pages(q, 30) for q in lyric_queries],
+                    return_exceptions=True,
+                )
+                for batch in batches:
+                    if isinstance(batch, list):
+                        lyric_raw.extend(batch)
+        raw_items = lyric_raw + artist_raw + search_raw
     else:
         raw_items = await _fetch_search_pages(query, target)
 
@@ -426,11 +604,24 @@ async def search_tracks(query: str, limit: int = 12, deep: bool = False) -> List
     if deep:
         songs.sort(
             key=lambda song: (
+                _lyric_target_bonus(song, lyric_targets),
                 _search_relevance(song, query),
                 int(song.get("popularity") or 0),
             ),
             reverse=True,
         )
+        # Collapse different releases of the same base title so one song does
+        # not fill the whole result list with covers and remixes.
+        unique: List[Dict[str, Any]] = []
+        seen_titles = set()
+        for song in songs:
+            key = _base_title_key(song.get("title"))
+            if key and key in seen_titles:
+                continue
+            if key:
+                seen_titles.add(key)
+            unique.append(song)
+        songs = unique
     return songs[:target]
 
 

@@ -22,10 +22,9 @@ import {
 } from "../api";
 import { useApp } from "../hooks/useApp";
 import { usePlayer } from "../hooks/usePlayer";
-import { CATEGORY_COLORS, MOOD_COLORS } from "../theme";
-import { extractList, formatSec, playlistCount, playlistCover } from "../utils/song";
+import { CATEGORY_COLORS } from "../theme";
+import { extractList, playlistCount, playlistCover } from "../utils/song";
 import AlbumArt from "../components/AlbumArt";
-import CategoryTile from "../components/CategoryTile";
 import CompactTrackCard from "../components/CompactTrackCard";
 import TrackRow from "../components/TrackRow";
 import TrackMenu from "../components/TrackMenu";
@@ -33,7 +32,6 @@ import EditPlaylistDialog from "../components/EditPlaylistDialog";
 import { EmptyState, ErrorState, SkeletonRows, SkeletonTiles } from "../components/StateViews";
 
 const TABS = ["Trending", "Recommended", "Mood Mixes", "Top 50", "Ambient"];
-const MOODS = Object.keys(MOOD_COLORS);
 const MIX_ICONS = {
   calm: Waves,
   focused: Brain,
@@ -253,9 +251,6 @@ export default function HomeScreen() {
               <p className="hero-meta">
                 {featured.artist || "Unknown Artist"}
                 {featured.genre ? ` · ${featured.genre}` : ""}
-                {Number(featured.duration || featured.duration_seconds) > 0
-                  ? ` · ${formatSec(featured.duration || featured.duration_seconds)}`
-                  : ""}
               </p>
             </div>
           </div>
@@ -323,9 +318,6 @@ export default function HomeScreen() {
                   <p className="sub-title truncate">{song.artist || song.artist_name || "Unknown Artist"}</p>
                 </div>
                 <div className="release-foot">
-                  <span className="release-duration">
-                    {formatSec(song.duration || song.duration_seconds)}
-                  </span>
                   <PlayCircle size={18} className="release-play" aria-hidden="true" />
                 </div>
               </article>
@@ -541,22 +533,6 @@ export default function HomeScreen() {
         ) : (
           <EmptyState message="Songs you play will appear here." />
         )}
-      </section>
-
-      <section className="home-section">
-        <div className="section-head home-section-head">
-          <h2 className="section-title">Categories</h2>
-        </div>
-        <div className="category-grid">
-          {MOODS.map((mood, i) => (
-            <CategoryTile
-              key={mood}
-              mood={mood}
-              index={i}
-              onClick={(m) => navigate("mood-mix", { mood: m })}
-            />
-          ))}
-        </div>
       </section>
 
       {editingPlaylist && (

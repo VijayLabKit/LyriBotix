@@ -36,6 +36,11 @@ async def connect_db():
         # ── Indexes ──────────────────────────────────────────────────────────────
         # Users
         await db.users.create_index("email", unique=True)
+        await db.users.create_index("created_at")
+
+        # Login history for the admin panel
+        await db.login_events.create_index([("at", -1)])
+        await db.login_events.create_index([("user_id", 1), ("at", -1)])
 
         # Chat history: filter by user, ordered by time
         await db.chat_history.create_index([("user_id", 1), ("created_at", -1)])

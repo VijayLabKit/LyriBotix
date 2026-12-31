@@ -4,7 +4,6 @@ import { getMusicRecommendations } from "../api";
 import { useApp } from "../hooks/useApp";
 import { MOOD_COLORS } from "../theme";
 import { extractList } from "../utils/song";
-import CategoryTile from "../components/CategoryTile";
 import TrackRow from "../components/TrackRow";
 import { EmptyState, ErrorState, SkeletonRows } from "../components/StateViews";
 
@@ -53,21 +52,24 @@ export default function MoodMixScreen() {
         <h1 className="section-title">Mood Mix</h1>
       </div>
 
-      <div className="category-grid">
-        {MOODS.map((m, i) => (
-          <CategoryTile
-            key={m}
-            mood={m}
-            index={i}
-            selected={m === mood}
-            onClick={selectMood}
-          />
-        ))}
-      </div>
-
-      <div className="mood-hero">
-        <div className="sub-title">Now exploring</div>
-        <div className="section-title">{info.label}</div>
+      <div className="mood-hero mood-mix-hero">
+        <div className="mood-mix-hero-main">
+          <div className="sub-title">AI Mood Mix</div>
+          <div className="section-title">{info.label}</div>
+        </div>
+        <label className="mood-mix-picker">
+          <span className="sub-title">Change mood</span>
+          <select
+            className="input-field mood-mix-select"
+            value={mood}
+            aria-label="Change mood"
+            onChange={(e) => selectMood(e.target.value)}
+          >
+            {MOODS.map((m) => (
+              <option key={m} value={m}>{MOOD_COLORS[m]?.label || m}</option>
+            ))}
+          </select>
+        </label>
       </div>
 
       <div className="section-head">

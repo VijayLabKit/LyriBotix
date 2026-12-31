@@ -55,6 +55,9 @@ class AdminOverview(BaseModel):
     admin_users: int = 0
     new_users_7d: int = 0
     new_users_30d: int = 0
+    total_logins: int = 0
+    logins_today: int = 0
+    logins_7d: int = 0
     total_playlists: int = 0
     total_liked_songs: int = 0
     total_chat_messages: int = 0
@@ -66,6 +69,9 @@ class AdminOverview(BaseModel):
     top_songs: List[dict[str, Any]] = []
     top_artists: List[dict[str, Any]] = []
     top_searches: List[dict[str, Any]] = []
+    signup_trend: List[dict[str, Any]] = []
+    login_trend: List[dict[str, Any]] = []
+    listening_trend: List[dict[str, Any]] = []
 
 
 class AdminUserOut(BaseModel):
@@ -80,10 +86,29 @@ class AdminUserOut(BaseModel):
     last_login_at: Optional[datetime] = None
     last_active_at: Optional[datetime] = None
     active: bool = False
+    login_count: int = 0
     playlists_count: int = 0
     liked_songs_count: int = 0
     chat_messages_count: int = 0
     play_count: int = 0
+    listening_seconds: float = 0.0
+
+
+class AdminLoginOut(BaseModel):
+    id: str
+    user_id: str = ""
+    name: str = ""
+    email: str = ""
+    event: str = "login"
+    ip: Optional[str] = None
+    at: Optional[datetime] = None
+
+
+class AdminLoginsResponse(BaseModel):
+    total: int = 0
+    logins_today: int = 0
+    logins_7d: int = 0
+    items: List[AdminLoginOut] = []
 
 
 class AdminUsersResponse(BaseModel):

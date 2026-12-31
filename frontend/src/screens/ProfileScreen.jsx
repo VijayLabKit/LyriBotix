@@ -2,12 +2,10 @@ import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   BarChart2,
-  Brain,
   Check,
   ChevronRight,
   Heart,
   Library,
-  ListMusic,
   LogOut,
   Mail,
   Pencil,
@@ -176,27 +174,15 @@ export default function ProfileScreen() {
           </div>
 
           <div className="profile-links">
-            <button className="profile-link" onClick={() => go("dna")}>
+            <button className="profile-link" onClick={() => go("insights")}>
               <span className="profile-link-label">
-                <Brain size={18} color="var(--accent)" /> Music DNA
-              </span>
-              <ChevronRight size={18} color="var(--text-secondary)" />
-            </button>
-            <button className="profile-link" onClick={() => go("analytics")}>
-              <span className="profile-link-label">
-                <BarChart2 size={18} color="var(--accent)" /> Analytics
+                <BarChart2 size={18} color="var(--accent)" /> Insights
               </span>
               <ChevronRight size={18} color="var(--text-secondary)" />
             </button>
             <button className="profile-link" onClick={() => go("liked")}>
               <span className="profile-link-label">
                 <Heart size={18} color="var(--accent)" /> Liked Songs
-              </span>
-              <ChevronRight size={18} color="var(--text-secondary)" />
-            </button>
-            <button className="profile-link" onClick={() => go("playlists")}>
-              <span className="profile-link-label">
-                <ListMusic size={18} color="var(--accent)" /> Playlists
               </span>
               <ChevronRight size={18} color="var(--text-secondary)" />
             </button>

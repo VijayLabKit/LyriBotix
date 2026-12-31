@@ -11,37 +11,75 @@ import {
   pickNext,
   previousFromHistory,
   removeFromManualQueue,
+  titleKey,
   trackId,
 } from "../utils/queue";
+
+const PLAYBACK_STORAGE_KEY = "lyribotix_playback_state";
 
 function getSrc(song) {
   return song?.audio_url || song?.preview_url || song?.audio || "";
 }
 
+function playbackStorageKey() {
+  try {
+    const raw = localStorage.getItem("lyribotix_user");
+    const user = raw ? JSON.parse(raw) : null;
+    const id = user?.id || user?._id;
+    return id ? `${PLAYBACK_STORAGE_KEY}:${id}` : PLAYBACK_STORAGE_KEY;
+  } catch {
+    return PLAYBACK_STORAGE_KEY;
+  }
+}
+
+function loadSavedPlayback() {
+  try {
+    const raw = localStorage.getItem(playbackStorageKey());
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data?.song || !trackId(data.song)) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
 export default function PlayerProvider({ children, onTrackPlayed }) {
   const audioRef = useRef(null);
-  const [currentSong, setCurrentSong] = useState(null);
+  const [initialPlayback] = useState(loadSavedPlayback);
+  const [currentSong, setCurrentSong] = useState(() => initialPlayback?.song || null);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [queue, setQueue] = useState([]);
-  const [manualQueue, setManualQueue] = useState([]);
-  const [history, setHistory] = useState([]);
+  const [queue, setQueue] = useState(() =>
+    Array.isArray(initialPlayback?.queue) ? initialPlayback.queue : []
+  );
+  const [manualQueue, setManualQueue] = useState(() =>
+    Array.isArray(initialPlayback?.manualQueue) ? initialPlayback.manualQueue : []
+  );
+  const [history, setHistory] = useState(() =>
+    Array.isArray(initialPlayback?.history) ? initialPlayback.history : []
+  );
   const [autofillLoading, setAutofillLoading] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
+  const [currentTime, setCurrentTime] = useState(() =>
+    Math.max(0, Number(initialPlayback?.currentTime) || 0)
+  );
   const [duration, setDuration] = useState(0);
-  const [shuffle, setShuffle] = useState(false);
-  const [repeat, setRepeat] = useState("off");
+  const [shuffle, setShuffle] = useState(Boolean(initialPlayback?.shuffle));
+  const [repeat, setRepeat] = useState(initialPlayback?.repeat || "off");
 
   // Refs keep async callbacks (next / autofill / logging) on fresh values.
-  const queueRef = useRef([]);
-  const manualRef = useRef([]);
-  const historyRef = useRef([]);
-  const currentRef = useRef(null);
-  const timeRef = useRef(0);
+  const queueRef = useRef(Array.isArray(initialPlayback?.queue) ? initialPlayback.queue : []);
+  const manualRef = useRef(Array.isArray(initialPlayback?.manualQueue) ? initialPlayback.manualQueue : []);
+  const historyRef = useRef(Array.isArray(initialPlayback?.history) ? initialPlayback.history : []);
+  const currentRef = useRef(initialPlayback?.song || null);
+  const timeRef = useRef(Math.max(0, Number(initialPlayback?.currentTime) || 0));
   const durationRef = useRef(0);
-  const shuffleRef = useRef(false);
-  const repeatRef = useRef("off");
+  const shuffleRef = useRef(Boolean(initialPlayback?.shuffle));
+  const repeatRef = useRef(initialPlayback?.repeat || "off");
   const searchQueueRef = useRef(false);
   const completedRef = useRef(false);
+  const pendingSeekRef = useRef(Math.max(0, Number(initialPlayback?.currentTime) || 0));
+  const restoringRef = useRef(Boolean(initialPlayback?.song));
+  const lastSavedRef = useRef(0);
 
   useEffect(() => { queueRef.current = queue; }, [queue]);
   useEffect(() => { manualRef.current = manualQueue; }, [manualQueue]);
@@ -50,6 +88,30 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
   useEffect(() => { repeatRef.current = repeat; }, [repeat]);
   useEffect(() => { timeRef.current = currentTime; }, [currentTime]);
   useEffect(() => { durationRef.current = duration; }, [duration]);
+
+  // Save the current song, queue and position so login resumes playback.
+  const savePlayback = useCallback(() => {
+    const song = currentRef.current;
+    const key = playbackStorageKey();
+    if (!song || !trackId(song)) {
+      try { localStorage.removeItem(key); } catch { /* ignore */ }
+      return;
+    }
+    try {
+      localStorage.setItem(key, JSON.stringify({
+        song,
+        queue: queueRef.current.slice(0, 100),
+        manualQueue: manualRef.current.slice(0, 50),
+        history: historyRef.current.slice(-50),
+        shuffle: shuffleRef.current,
+        repeat: repeatRef.current,
+        currentTime: Math.round(timeRef.current || 0),
+        savedAt: Date.now(),
+      }));
+    } catch {
+      // Storage can be full or blocked; playback must still work.
+    }
+  }, []);
 
   // ── Event logging ──────────────────────────────────────────────────────────
   const logEvent = useCallback((eventType, song, extra = {}) => {
@@ -122,9 +184,15 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
         const index = base.findIndex((item) => trackId(item) === currentId);
         // Drop already played tracks when the queue is full so new tracks fit.
         if (base.length >= max && index > 0) base = base.slice(index);
+        // Never add another version of a song that is already in the queue.
+        const presentTitles = new Set(base.map(titleKey).filter(Boolean));
+        const fresh = songs.filter((item) => {
+          const key = titleKey(item);
+          return !key || !presentTitles.has(key);
+        });
         const next = mixSearch
-          ? blendAutofill(base, songs, currentId, { every: 3, max })
-          : appendAutofill(base, songs, max);
+          ? blendAutofill(base, fresh, currentId, { every: 3, max })
+          : appendAutofill(base, fresh, max);
         if (next.length !== base.length || base !== queueRef.current) {
           queueRef.current = next;
           setQueue(next);
@@ -225,6 +293,24 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
         auto,
       });
 
+      // Never continue with another version of the same song.
+      const currentKey = titleKey(current);
+      const pickDifferent = (res) => {
+        if (!res.song) return res;
+        const key = titleKey(res.song);
+        if (!currentKey || !key || key !== currentKey) return res;
+        const q = queueRef.current;
+        const currentId = trackId(current);
+        const fallback = q.find((item) => {
+          const id = trackId(item);
+          if (!id || id === currentId) return false;
+          const k = titleKey(item);
+          return !k || k !== currentKey;
+        });
+        if (fallback) return { ...res, song: fallback };
+        return { ...res, song: null };
+      };
+
       // End of queue: fetch related recommendations and continue.
       if (!result.song && auto) {
         await autofill(current);
@@ -247,15 +333,33 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
         result = { ...result, song: nextSong, wrapped: true };
       }
 
+      result = pickDifferent(result);
+
+      // Never stop the music. If recommendations are not ready yet, replay a
+      // different song from history and fetch more in the background.
+      if (!result.song && auto) {
+        const currentTitle = titleKey(current);
+        const fallback = [...historyRef.current]
+          .reverse()
+          .find((item) => {
+            const id = trackId(item);
+            if (!id || id === trackId(current)) return false;
+            const key = titleKey(item);
+            return !currentTitle || !key || key !== currentTitle;
+          });
+        if (fallback) result = { ...result, song: fallback };
+      }
+      if (!result.song && auto) {
+        result = { ...result, song: current };
+        setTimeout(() => autofill(current), 2000);
+      }
+
       if (result.manualQueue !== manualRef.current) {
         manualRef.current = result.manualQueue;
         setManualQueue(result.manualQueue);
       }
 
-      if (!result.song) {
-        if (auto) setIsPlaying(false);
-        return;
-      }
+      if (!result.song) return;
 
       flushListen("skip");
       beginSong(result.song, { pushHistory: true });
@@ -391,11 +495,48 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
     const src = getSrc(currentSong);
 
     if (src) {
+      // Output level stays at 100% so only the device volume controls sound.
+      audio.volume = 1;
+      audio.muted = false;
       audio.src = src;
-      audio
-        .play()
-        .then(() => setIsPlaying(true))
-        .catch(() => setIsPlaying(false));
+      const pendingSeek = pendingSeekRef.current;
+      pendingSeekRef.current = 0;
+      const start = () => {
+        if (pendingSeek > 0) {
+          try {
+            const maxTime = Number.isFinite(audio.duration) && audio.duration > 0
+              ? Math.max(0, audio.duration - 0.5)
+              : pendingSeek;
+            const target = Math.min(pendingSeek, maxTime);
+            audio.currentTime = target;
+            timeRef.current = target;
+            setCurrentTime(target);
+          } catch { /* ignore */ }
+        }
+        audio
+          .play()
+          .then(() => {
+            restoringRef.current = false;
+            setIsPlaying(true);
+          })
+          .catch(() => {
+            setIsPlaying(false);
+            // Browsers can block autoplay after login. Resume on the first tap or key.
+            if (restoringRef.current) {
+              const resume = () => {
+                if (!restoringRef.current) return;
+                restoringRef.current = false;
+                audio.volume = 1;
+                audio.muted = false;
+                audio.play().then(() => setIsPlaying(true)).catch(() => {});
+              };
+              window.addEventListener("pointerdown", resume, { once: true });
+              window.addEventListener("keydown", resume, { once: true });
+            }
+          });
+      };
+      if (audio.readyState >= 1) start();
+      else audio.addEventListener("loadedmetadata", start, { once: true });
     } else {
       audio.pause();
       audio.removeAttribute("src");
@@ -411,24 +552,74 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
             ? [{ src: currentSong.image || currentSong.image_url, sizes: "500x500", type: "image/jpeg" }]
             : [],
         });
-        navigator.mediaSession.setActionHandler("play", () => {
-          audio.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
-        });
-        navigator.mediaSession.setActionHandler("pause", () => {
-          audio.pause();
-          setIsPlaying(false);
-        });
-        navigator.mediaSession.setActionHandler("nexttrack", () => handlersRef.current.next());
-        navigator.mediaSession.setActionHandler("previoustrack", () => handlersRef.current.previous());
-        navigator.mediaSession.setActionHandler("stop", () => {
-          audio.pause();
-          setIsPlaying(false);
-        });
       } catch {
-        // Media Session unsupported or restricted
+        // Media metadata unsupported
       }
     }
   }, [currentSong]);
+
+  // Register lock-screen / headphone controls once so they keep working after
+  // the phone sleeps or the page stays idle for a long time.
+  useEffect(() => {
+    if (!("mediaSession" in navigator)) return undefined;
+    const audio = audioRef.current;
+    if (!audio) return undefined;
+    const setHandler = (name, handler) => {
+      try {
+        navigator.mediaSession.setActionHandler(name, handler);
+      } catch {
+        // This action is not supported by the browser
+      }
+    };
+    const resume = () => {
+      if (!audio.src) return;
+      audio.volume = 1;
+      audio.muted = false;
+      const go = () => audio.play().then(() => setIsPlaying(true)).catch(() => { try { audio.load(); audio.play().then(() => setIsPlaying(true)).catch(() => {}); } catch { /* ignore */ } });
+      try {
+        const attempt = audio.play();
+        if (attempt && typeof attempt.catch === "function") attempt.catch(() => { setIsPlaying(false); go(); });
+      } catch {
+        go();
+      }
+    };
+    const pause = () => {
+      audio.pause();
+      setIsPlaying(false);
+    };
+    setHandler("play", resume);
+    setHandler("pause", pause);
+    setHandler("nexttrack", () => {
+      handlersRef.current.next().catch(() => {});
+    });
+    setHandler("previoustrack", () => handlersRef.current.previous());
+    setHandler("seekbackward", (details) => {
+      const delta = Number(details?.seekOffset) || 10;
+      audio.currentTime = Math.max(0, audio.currentTime - delta);
+    });
+    setHandler("seekforward", (details) => {
+      const delta = Number(details?.seekOffset) || 10;
+      audio.currentTime = Math.min(audio.duration || audio.currentTime + delta, audio.currentTime + delta);
+    });
+    setHandler("seekto", (details) => {
+      if (typeof details?.seekTime === "number") audio.currentTime = details.seekTime;
+    });
+    return () => {
+      for (const name of ["play", "pause", "nexttrack", "previoustrack", "seekbackward", "seekforward", "seekto"]) {
+        try { navigator.mediaSession.setActionHandler(name, null); } catch { /* ignore */ }
+      }
+    };
+  }, []);
+
+  // Tell the lock screen and headphones whether audio is playing.
+  useEffect(() => {
+    if (!("mediaSession" in navigator)) return;
+    try {
+      navigator.mediaSession.playbackState = isPlaying ? "playing" : "paused";
+    } catch {
+      // Ignore unsupported playbackState
+    }
+  }, [isPlaying]);
 
   // Keyboard & hardware media shortcuts
   useEffect(() => {
@@ -455,12 +646,46 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [togglePlay, next, previous]);
 
-  // Log listen time when the app is closed or refreshed mid-track.
+  // Keep the element volume at 100% and never muted: device volume is the only control.
   useEffect(() => {
-    const flush = () => flushListen("silent");
+    const audio = audioRef.current;
+    if (!audio) return undefined;
+    audio.volume = 1;
+    audio.muted = false;
+    const onVolumeChange = () => {
+      if (audio.volume !== 1) audio.volume = 1;
+      if (audio.muted) audio.muted = false;
+    };
+    audio.addEventListener("volumechange", onVolumeChange);
+    return () => audio.removeEventListener("volumechange", onVolumeChange);
+  }, []);
+
+  // Persist playback so the next login continues from the same song and second.
+  useEffect(() => {
+    if (currentSong) savePlayback();
+  }, [currentSong, savePlayback]);
+
+  useEffect(() => {
+    savePlayback();
+  }, [queue, manualQueue, shuffle, repeat, savePlayback]);
+
+  // Log listen time and save position when the app is closed or refreshed mid-track.
+  useEffect(() => {
+    const flush = () => {
+      flushListen("silent");
+      savePlayback();
+    };
+    const onVisibility = () => {
+      if (document.hidden) savePlayback();
+    };
     window.addEventListener("pagehide", flush);
-    return () => window.removeEventListener("pagehide", flush);
-  }, [flushListen]);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+      savePlayback();
+    };
+  }, [flushListen, savePlayback]);
 
   const currentId = trackId(currentSong);
   const upNext = useMemo(
@@ -468,12 +693,13 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
     [queue, currentId, manualQueue]
   );
 
-  // Up Next must never be empty: top it up from recommendations when needed.
+  // Keep the queue filled ahead of time so music never stops at a song end,
+  // even when the phone is locked and the tab is in the background.
   useEffect(() => {
-    if (!currentSong || upNext.length > 0 || autofillLoading) return undefined;
+    if (!currentSong || queue.length === 0 || upNext.length > 2 || autofillLoading) return undefined;
     const timer = setTimeout(() => autofill(currentSong), 0);
     return () => clearTimeout(timer);
-  }, [currentSong, upNext.length, autofillLoading, autofill]);
+  }, [currentSong, queue.length, upNext.length, autofillLoading, autofill]);
 
   const value = {
     currentSong,
@@ -506,13 +732,19 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
       {children}
       <audio
         ref={audioRef}
-        preload="metadata"
+        preload="auto"
         onTimeUpdate={() => {
           if (audioRef.current) {
             timeRef.current = audioRef.current.currentTime;
             setCurrentTime(audioRef.current.currentTime);
+            const now = Date.now();
+            if (now - lastSavedRef.current >= 5000) {
+              lastSavedRef.current = now;
+              savePlayback();
+            }
           }
         }}
+        playsInline
         onLoadedMetadata={() => {
           if (audioRef.current && Number.isFinite(audioRef.current.duration)) {
             durationRef.current = audioRef.current.duration;
@@ -522,6 +754,11 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
         onEnded={handleEnded}
+        onError={() => {
+          // A broken stream must not stop the queue.
+          if (!currentRef.current) return;
+          setTimeout(() => next({ auto: true }), 300);
+        }}
       />
     </PlayerContext.Provider>
   );

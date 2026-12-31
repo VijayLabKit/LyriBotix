@@ -1664,6 +1664,30 @@ input[type="search"]:focus {
   font-weight: 600;
 }
 
+.admin-active-badge {
+  margin-left: 8px;
+  background: #1f6f5c;
+}
+
+.mood-mix-hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.mood-mix-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 180px;
+}
+
+.mood-mix-select {
+  width: 100%;
+}
+
 /* ── Dialogs, menus and toasts ─────────────────────────────────────────── */
 
 .modal-card,
