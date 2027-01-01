@@ -1245,6 +1245,90 @@ input[type="search"]:focus {
   text-align: center;
 }
 
+.top-result-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 12px;
+  margin-bottom: 8px;
+  text-align: left;
+  color: var(--text-primary);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  cursor: pointer;
+  transition: border-color 120ms ease-out, transform 120ms ease-out;
+}
+
+.top-result-card:hover {
+  border-color: var(--accent-bright);
+  transform: translateY(-1px);
+}
+
+.top-result-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.top-result-title {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.top-result-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 50%;
+  color: #111;
+  background: var(--accent-bright);
+}
+
+.search-card-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  margin-bottom: 8px;
+}
+
+.search-result-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 116px;
+  flex: none;
+  padding: 10px 6px;
+  text-align: center;
+  color: var(--text-primary);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  cursor: pointer;
+  transition: border-color 120ms ease-out, transform 120ms ease-out;
+}
+
+.search-result-card:hover {
+  border-color: var(--accent-bright);
+  transform: translateY(-1px);
+}
+
+.search-result-card .row-title,
+.search-result-card .sub-title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .search-load-more {
   display: flex;
   justify-content: center;

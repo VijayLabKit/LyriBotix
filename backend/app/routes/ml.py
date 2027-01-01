@@ -321,8 +321,13 @@ def _seed_from_query(
     seed_genre: Optional[str] = None,
     seed_language: Optional[str] = None,
     seed_mood: Optional[str] = None,
+    seed_album: Optional[str] = None,
+    seed_year: Optional[str] = None,
 ) -> Optional[dict]:
-    if not any([seed_id, seed_title, seed_artist, seed_genre, seed_language, seed_mood]):
+    if not any([
+        seed_id, seed_title, seed_artist, seed_genre,
+        seed_language, seed_mood, seed_album, seed_year,
+    ]):
         return None
     return {
         "id": seed_id,
@@ -331,6 +336,9 @@ def _seed_from_query(
         "genre": seed_genre,
         "language": seed_language,
         "mood_tag": seed_mood,
+        "film": seed_album,
+        "album": seed_album,
+        "year": seed_year,
     }
 
 
@@ -358,11 +366,23 @@ async def queue_recommendations(
     seed_genre: Optional[str] = None,
     seed_language: Optional[str] = None,
     seed_mood: Optional[str] = None,
+    seed_album: Optional[str] = None,
+    seed_year: Optional[str] = None,
+    exclude_ids: Optional[str] = None,
     current_user=Depends(get_current_user),
 ):
     """Tracks related to the current/seed song, for queue autofill."""
-    seed = _seed_from_query(seed_id, seed_title, seed_artist, seed_genre, seed_language, seed_mood)
-    return await recommend_for_user(str(current_user["_id"]), limit=limit, seed_song=seed)
+    seed = _seed_from_query(
+        seed_id, seed_title, seed_artist, seed_genre,
+        seed_language, seed_mood, seed_album, seed_year,
+    )
+    excluded = [item.strip() for item in (exclude_ids or "").split(",") if item.strip()]
+    return await recommend_for_user(
+        str(current_user["_id"]),
+        limit=limit,
+        seed_song=seed,
+        exclude_ids=excluded,
+    )
 
 
 @router.get("/because-you-listened")

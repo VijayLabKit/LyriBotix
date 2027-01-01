@@ -5,7 +5,6 @@ import { extractList } from "../utils/song";
 import {
   addToManualQueue,
   appendAutofill,
-  blendAutofill,
   buildQueue,
   getUpNext,
   pickNext,
@@ -80,6 +79,11 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
   const pendingSeekRef = useRef(Math.max(0, Number(initialPlayback?.currentTime) || 0));
   const restoringRef = useRef(Boolean(initialPlayback?.song));
   const lastSavedRef = useRef(0);
+  const sessionPlayedIdsRef = useRef(new Set());
+  const sessionPlayedTitlesRef = useRef(new Set());
+  const autofillInFlightRef = useRef(false);
+  const pendingAutofillRef = useRef(null);
+  const autofillRef = useRef(null);
 
   useEffect(() => { queueRef.current = queue; }, [queue]);
   useEffect(() => { manualRef.current = manualQueue; }, [manualQueue]);
@@ -160,11 +164,17 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
   // ── Queue autofill from the recommendation engine ─────────────────────────
   const autofill = useCallback(async (song) => {
     if (!song) return;
+    if (autofillInFlightRef.current) {
+      pendingAutofillRef.current = song;
+      return;
+    }
+    autofillInFlightRef.current = true;
     setAutofillLoading(true);
     try {
       let songs = [];
+      const exclude = Array.from(sessionPlayedIdsRef.current);
       try {
-        songs = extractList(await getQueueRecommendations(song, 10));
+        songs = extractList(await getQueueRecommendations(song, 10, exclude));
       } catch {
         // Fall through to mood recommendations.
       }
@@ -179,29 +189,58 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
       if (songs.length) {
         const mixSearch = searchQueueRef.current;
         const max = mixSearch ? 60 : 30;
-        let base = queueRef.current;
         const currentId = trackId(song);
-        const index = base.findIndex((item) => trackId(item) === currentId);
-        // Drop already played tracks when the queue is full so new tracks fit.
-        if (base.length >= max && index > 0) base = base.slice(index);
-        // Never add another version of a song that is already in the queue.
-        const presentTitles = new Set(base.map(titleKey).filter(Boolean));
+        const currentKey = titleKey(song);
+        const playedIds = sessionPlayedIdsRef.current;
+        const playedTitles = sessionPlayedTitlesRef.current;
+        // Exclude the current song, its versions/remixes and anything already
+        // played this session.
         const fresh = songs.filter((item) => {
+          const id = trackId(item);
+          if (!id || id === currentId || playedIds.has(id)) return false;
           const key = titleKey(item);
-          return !key || !presentTitles.has(key);
+          if (key && key === currentKey) return false;
+          if (key && playedTitles.has(key)) return false;
+          return true;
         });
-        const next = mixSearch
-          ? blendAutofill(base, fresh, currentId, { every: 3, max })
-          : appendAutofill(base, fresh, max);
-        if (next.length !== base.length || base !== queueRef.current) {
+        if (mixSearch) {
+          // Next songs after a search follow the current song, not the other
+          // search results. Recalculate after every skip or new search.
+          const next = appendAutofill([song], fresh, max);
           queueRef.current = next;
           setQueue(next);
+        } else {
+          let base = queueRef.current;
+          const index = base.findIndex((item) => trackId(item) === currentId);
+          // Drop already played tracks when the queue is full so new tracks fit.
+          if (base.length >= max && index > 0) base = base.slice(index);
+          // Never add another version of a song that is already in the queue.
+          const presentTitles = new Set(base.map(titleKey).filter(Boolean));
+          const filtered = fresh.filter((item) => {
+            const key = titleKey(item);
+            return !key || !presentTitles.has(key);
+          });
+          const next = appendAutofill(base, filtered, max);
+          if (next.length !== base.length || base !== queueRef.current) {
+            queueRef.current = next;
+            setQueue(next);
+          }
         }
       }
     } finally {
+      autofillInFlightRef.current = false;
       setAutofillLoading(false);
+      const pending = pendingAutofillRef.current;
+      if (pending) {
+        pendingAutofillRef.current = null;
+        autofillRef.current?.(pending);
+      }
     }
   }, []);
+
+  useEffect(() => {
+    autofillRef.current = autofill;
+  }, [autofill]);
 
   // ── Track switching ────────────────────────────────────────────────────────
   const beginSong = useCallback((song, { pushHistory = true, source = "default", searchQuery = "", logPlay = true } = {}) => {
@@ -251,7 +290,11 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
         return;
       }
       flushListen("skip");
-      const nextQueue = buildQueue(song, trackList);
+      // After a search play, related songs follow the played song instead of
+      // the other search results.
+      const nextQueue = options.source === "search"
+        ? buildQueue(song, null)
+        : buildQueue(song, trackList);
       queueRef.current = nextQueue;
       setQueue(nextQueue);
       beginSong(song, {
@@ -660,6 +703,14 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
     return () => audio.removeEventListener("volumechange", onVolumeChange);
   }, []);
 
+  // Remember everything played this session so related songs do not repeat it.
+  useEffect(() => {
+    const id = trackId(currentSong);
+    if (id) sessionPlayedIdsRef.current.add(id);
+    const key = titleKey(currentSong);
+    if (key) sessionPlayedTitlesRef.current.add(key);
+  }, [currentSong]);
+
   // Persist playback so the next login continues from the same song and second.
   useEffect(() => {
     if (currentSong) savePlayback();
@@ -696,7 +747,15 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
   // Keep the queue filled ahead of time so music never stops at a song end,
   // even when the phone is locked and the tab is in the background.
   useEffect(() => {
-    if (!currentSong || queue.length === 0 || upNext.length > 2 || autofillLoading) return undefined;
+    if (
+      !currentSong ||
+      queue.length === 0 ||
+      upNext.length > 2 ||
+      autofillLoading ||
+      autofillInFlightRef.current
+    ) {
+      return undefined;
+    }
     const timer = setTimeout(() => autofill(currentSong), 0);
     return () => clearTimeout(timer);
   }, [currentSong, queue.length, upNext.length, autofillLoading, autofill]);

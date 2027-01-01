@@ -23,12 +23,14 @@ from app.services.music_service import (
     get_track_by_id,
     get_popular_tracks,
     search_tracks,
+    search_tracks_grouped,
     get_mood_mix_playlists,
     get_track_lyrics,
 )
 from ml.recommendation_engine import run_recommendation_pipeline
 from ml.ranking_engine import rank_songs_advanced
 from ml.search_tracker import record_search
+from ml.taste_engine import get_taste_profile_v2
 
 logger = logging.getLogger("lyribotix.music")
 router = APIRouter()
@@ -70,6 +72,14 @@ async def recommendations(
     return ranked[:limit]
 
 
+async def _search_taste(user_id: str):
+    """Taste profile used only to break ties between equally relevant songs."""
+    try:
+        return await asyncio.wait_for(get_taste_profile_v2(user_id), timeout=1.5)
+    except Exception:
+        return None
+
+
 @router.get("/search", response_model=list[SongOut])
 async def search(
     query: str = Query(..., min_length=1, max_length=100),
@@ -79,12 +89,28 @@ async def search(
 ):
     """Search for tracks across pages, including artist top songs."""
     user_id = str(current_user["_id"])
-    results = await search_tracks(query, limit=limit, deep=True)
+    taste = await _search_taste(user_id)
+    results = await search_tracks(query, limit=limit, deep=True, taste=taste)
 
     # Record search for preference learning (non-blocking)
     background_tasks.add_task(record_search, user_id, query, len(results))
 
     return results
+
+
+@router.get("/search/grouped")
+async def search_grouped(
+    query: str = Query(..., min_length=1, max_length=100),
+    limit: int = Query(50, ge=1, le=200),
+    background_tasks: BackgroundTasks = BackgroundTasks(),
+    current_user=Depends(get_current_user),
+):
+    """Search and group results as Top result, Songs, Artists and Albums."""
+    user_id = str(current_user["_id"])
+    taste = await _search_taste(user_id)
+    result = await search_tracks_grouped(query, limit=limit, taste=taste)
+    background_tasks.add_task(record_search, user_id, query, int(result.get("total", 0)))
+    return result
 
 
 @router.get("/track/{track_id}", response_model=SongOut)

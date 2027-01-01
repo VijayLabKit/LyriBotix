@@ -232,6 +232,10 @@ class SongOut(BaseModel):
     title: str
     artist: str
     album: Optional[str] = ""
+    composer: Optional[str] = None
+    film: Optional[str] = None
+    actors: List[str] = []
+    year: Optional[str] = None
     duration: Optional[str] = None
     duration_seconds: Optional[int] = None
     genre: Optional[str] = None

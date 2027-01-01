@@ -11,6 +11,7 @@ from app.services.saavn_service import (
     get_recommendations_by_mood as _saavn_mood,
     get_popular_tracks as _saavn_popular,
     search_tracks as _saavn_search,
+    search_tracks_grouped as _saavn_search_grouped,
     get_track_by_id as _saavn_track,
     search_by_artist as _saavn_artist_tracks,
     get_genre_tracks as _saavn_genre,
@@ -30,9 +31,23 @@ async def get_recommendations_by_mood(
     return await _saavn_mood(mood=mood, tags=tags, limit=limit)
 
 
-async def search_tracks(query: str, limit: int = 12, deep: bool = False) -> List[Dict[str, Any]]:
+async def search_tracks(
+    query: str,
+    limit: int = 12,
+    deep: bool = False,
+    taste: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
     """Search for tracks matching a text query."""
-    return await _saavn_search(query=query, limit=limit, deep=deep)
+    return await _saavn_search(query=query, limit=limit, deep=deep, taste=taste)
+
+
+async def search_tracks_grouped(
+    query: str,
+    limit: int = 50,
+    taste: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Search and group results as Top result, Songs, Artists and Albums."""
+    return await _saavn_search_grouped(query=query, limit=limit, taste=taste)
 
 
 async def get_track_by_id(track_id: str) -> Optional[Dict[str, Any]]:

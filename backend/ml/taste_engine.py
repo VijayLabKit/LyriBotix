@@ -223,63 +223,132 @@ def build_taste_profile(
     }
 
 
+VARIANT_TITLE_WORDS = {
+    "lofi", "lo", "fi", "remix", "mix", "mashup", "slowed", "reverb", "reverbed",
+    "cover", "teaser", "instrumental", "karaoke", "version", "live", "audio",
+    "lyric", "lyrics", "video", "remastered", "female", "male", "duet", "reprise",
+    "flip", "edit",
+}
+
+
+def _title_key(value: Any) -> str:
+    text = str(value or "").lower()
+    text = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", text)
+    text = re.split(r"\s[-–—]\s|\s\|\s", text)[0]
+    text = re.sub(r"[^a-z0-9]+", " ", text).strip()
+    tokens = [t for t in text.split() if t not in VARIANT_TITLE_WORDS]
+    return " ".join(tokens) or text
+
+
 def _seed_tokens(seed: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     if not seed:
         return {}
     genre, lang = normalize_genre_language(seed.get("genre"), seed.get("language"))
+    year_value = seed.get("year")
+    try:
+        year = int(str(year_value)[:4]) if year_value else None
+    except (TypeError, ValueError):
+        year = None
+    film = str(seed.get("film") or seed.get("album") or "").strip() or None
     return {
         "artists": {a.lower() for a in split_artists(seed.get("artist"))},
         "genre": (genre or "").lower() or None,
         "language": (lang or "").lower() or None,
         "mood": (seed.get("mood_tag") or seed.get("mood") or "").lower() or None,
+        "film": film,
+        "year": year,
     }
 
 
-def score_candidate(
-    song: Dict[str, Any],
-    profile: Dict[str, Any],
-    seed_song: Optional[Dict[str, Any]] = None,
-) -> float:
-    """Score a catalogue candidate from 0..1 using profile match and seed similarity."""
-    artists = split_artists(song.get("artist"))
+def _profile_match_score(song: Dict[str, Any], values: Dict[str, Any]) -> float:
+    artists = [a.lower() for a in split_artists(song.get("artist"))]
     genre, lang = normalize_genre_language(song.get("genre"), song.get("language"))
     mood = (song.get("mood_tag") or song.get("mood") or "").lower() or None
-
-    artist_weights = profile.get("artists") or {}
-    genre_weights = profile.get("genres") or {}
-    language_weights = profile.get("languages") or {}
-    mood_weights = profile.get("moods") or {}
+    artist_weights = {str(k).lower(): v for k, v in (values.get("artists") or {}).items()}
+    genre_weights = values.get("genres") or {}
+    language_weights = values.get("languages") or {}
+    mood_weights = values.get("moods") or {}
 
     artist_match = max((artist_weights.get(a, 0.0) for a in artists), default=0.0)
     genre_match = genre_weights.get(genre, 0.0) if genre else 0.0
     language_match = language_weights.get(lang, 0.0) if lang else 0.0
     mood_match = mood_weights.get(mood, 0.0) if mood else 0.0
-
-    profile_score = (
+    return (
         artist_match * 0.40
         + genre_match * 0.25
         + language_match * 0.20
         + mood_match * 0.15
     )
 
+
+def score_candidate(
+    song: Dict[str, Any],
+    profile: Dict[str, Any],
+    seed_song: Optional[Dict[str, Any]] = None,
+    session_profile: Optional[Dict[str, Any]] = None,
+) -> float:
+    """Score a catalogue candidate from 0..1, similarity first, then taste."""
+    artists = split_artists(song.get("artist"))
+    genre, lang = normalize_genre_language(song.get("genre"), song.get("language"))
+    mood = (song.get("mood_tag") or song.get("mood") or "").lower() or None
+    song_film = str(song.get("film") or song.get("album") or "").strip() or None
+    try:
+        song_year = int(str(song.get("year"))[:4]) if song.get("year") else None
+    except (TypeError, ValueError):
+        song_year = None
+
+    long_term = _profile_match_score(song, profile)
+    session = _profile_match_score(song, session_profile) if session_profile else 0.0
+
     seed = _seed_tokens(seed_song)
     similarity = 0.0
     if seed:
         candidate_artists = {a.lower() for a in artists}
-        if seed.get("artists") and candidate_artists & seed["artists"]:
-            similarity += 0.50
-        if seed.get("genre") and genre and seed["genre"] == genre.lower():
-            similarity += 0.20
-        if seed.get("language") and lang and seed["language"] == lang.lower():
-            similarity += 0.15
-        if seed.get("mood") and mood and seed["mood"] == mood:
-            similarity += 0.15
+        weighted = 0.0
+        total_weight = 0.0
+        if seed.get("artists"):
+            total_weight += 0.40
+            if candidate_artists & seed["artists"]:
+                weighted += 0.40
+        if seed.get("film"):
+            total_weight += 0.20
+            if song_film and _title_key(seed["film"]) == _title_key(song_film):
+                weighted += 0.20
+        if seed.get("language"):
+            total_weight += 0.15
+            if lang and seed["language"] == lang.lower():
+                weighted += 0.15
+        if seed.get("mood"):
+            total_weight += 0.10
+            if mood and seed["mood"] == mood:
+                weighted += 0.10
+        if seed.get("year") and song_year:
+            total_weight += 0.10
+            gap = abs(seed["year"] - song_year)
+            weighted += 0.10 * max(0.0, 1.0 - gap / 20.0)
+        if seed.get("genre"):
+            total_weight += 0.05
+            if genre and seed["genre"] == genre.lower():
+                weighted += 0.05
+        similarity = weighted / total_weight if total_weight else 0.0
 
-    # Cold start: rely more on the seed song.
+    try:
+        popularity = float(song.get("popularity") or 0)
+    except (TypeError, ValueError):
+        popularity = 0.0
+    pop_norm = min(1.0, math.log10(popularity + 1) / 8.0) if popularity > 0 else 0.0
+
+    if not seed:
+        return round(min(1.0, long_term), 4)
+    # Cold start: rely on similarity to the seed song.
     if profile.get("is_cold_start") or not profile.get("sample_count"):
-        return round(min(1.0, similarity if seed else profile_score), 4)
+        return round(min(1.0, similarity), 4)
 
-    return round(min(1.0, profile_score * 0.65 + similarity * 0.35), 4)
+    session_part = session if session_profile else long_term
+    return round(
+        min(1.0, similarity * 0.60 + session_part * 0.25 + long_term * 0.10 + pop_norm * 0.05),
+        4,
+    )
 
 
 def select_recommendations(
@@ -290,35 +359,48 @@ def select_recommendations(
     recent_ids: Optional[Set[str]] = None,
     last_artist: Optional[str] = None,
     discovery_ratio: float = DISCOVERY_RATIO,
+    session_profile: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """Rank candidates, reserve ~20% for discovery, filter recent/back-to-back artists."""
     recent_ids = set(recent_ids or set())
     seed = seed_song or {}
     seed_id = str(seed.get("id") or seed.get("song_id") or "")
+    seed_title_key = _title_key(seed.get("title"))
     blocked_artists = {a.lower() for a in split_artists(last_artist or seed.get("artist"))}
 
     ranked: List[Dict[str, Any]] = []
     seen: Set[str] = set()
+    seen_titles: Set[str] = set()
     for song in candidates or []:
         if not isinstance(song, dict):
             continue
         sid = str(song.get("id") or song.get("song_id") or "")
         if not sid or sid in seen or sid in recent_ids or (seed_id and sid == seed_id):
             continue
+        title_key = _title_key(song.get("title"))
+        # Exclude the seed/current song and its other versions or remixes.
+        if seed_title_key and title_key == seed_title_key:
+            continue
+        if title_key and title_key in seen_titles:
+            continue
         seen.add(sid)
+        if title_key:
+            seen_titles.add(title_key)
         scored = dict(song)
-        scored["score"] = score_candidate(song, profile, seed_song)
+        scored["score"] = score_candidate(song, profile, seed_song, session_profile)
         ranked.append(scored)
 
     ranked.sort(key=lambda s: s.get("score", 0.0), reverse=True)
 
     # Discovery pool: candidates that do not match the user's strongest signals.
+    # With no learned artist signals (cold start), everything is a discovery
+    # pick and similarity to the current song must drive the order instead.
     artist_weights = profile.get("artists") or {}
     discovery_pool = [
         s for s in ranked
         if not any(artist_weights.get(a, 0.0) > 0.15 for a in split_artists(s.get("artist")))
-    ]
-    discovery_count = max(1, round(limit * discovery_ratio)) if limit >= 5 else 0
+    ] if artist_weights else []
+    discovery_count = max(1, round(limit * discovery_ratio)) if limit >= 5 and discovery_pool else 0
     discovery_ids = {str(s.get("id")) for s in discovery_pool[:discovery_count * 3]}
 
     exploration = []
@@ -328,42 +410,69 @@ def select_recommendations(
 
     main_count = max(0, limit - len(exploration))
     selected: List[Dict[str, Any]] = []
-    used_artists: List[Set[str]] = []
+    chosen_ids: Set[str] = set()
+    prev_artists: Set[str] = set()
 
-    def can_take(song: Dict[str, Any]) -> bool:
-        song_artists = {a.lower() for a in split_artists(song.get("artist"))}
-        if not selected:
+    def artist_set(song: Dict[str, Any]) -> Set[str]:
+        return {a.lower() for a in split_artists(song.get("artist"))}
+
+    def can_take(song: Dict[str, Any], first: bool) -> bool:
+        artists = artist_set(song)
+        if not artists:
+            return True
+        if first:
             # Avoid starting with the same artist as the seed/current track.
-            return not (song_artists and song_artists & blocked_artists)
-        prev_artists = used_artists[-1]
-        return not (song_artists and song_artists & prev_artists)
+            return not (artists & blocked_artists)
+        return not (artists & prev_artists)
 
-    for song in ranked:
-        if len(selected) >= main_count:
+    main_pool = [song for song in ranked if str(song.get("id")) not in discovery_ids]
+
+    # Pick in score order. Skipped candidates are reconsidered after the first
+    # pick so a high-similarity song is never pushed to the back.
+    while len(selected) < main_count:
+        found = None
+        for song in main_pool:
+            sid = str(song.get("id"))
+            if sid in chosen_ids:
+                continue
+            if can_take(song, not selected):
+                found = song
+                break
+        if found is None:
+            for song in main_pool:
+                sid = str(song.get("id"))
+                if sid in chosen_ids:
+                    continue
+                if not selected and artist_set(song) & blocked_artists:
+                    continue
+                found = song
+                break
+        if found is None:
             break
-        if str(song.get("id")) in discovery_ids and len(exploration) >= discovery_count:
-            continue
-        if not can_take(song):
-            continue
-        selected.append(song)
-        used_artists.append({a.lower() for a in split_artists(song.get("artist"))})
+        sid = str(found.get("id"))
+        chosen_ids.add(sid)
+        selected.append(found)
+        prev_artists = artist_set(found)
 
     for song in exploration:
         if len(selected) >= limit:
             break
-        if song in selected:
+        sid = str(song.get("id"))
+        if sid in chosen_ids:
             continue
+        chosen_ids.add(sid)
         selected.append(song)
-        used_artists.append({a.lower() for a in split_artists(song.get("artist"))})
 
     # Backfill if constraints were too strict.
     for song in ranked:
         if len(selected) >= limit:
             break
-        if song in selected:
+        sid = str(song.get("id"))
+        if sid in chosen_ids:
             continue
-        if str(song.get("id")) in discovery_ids:
+        if sid in discovery_ids:
             continue
+        chosen_ids.add(sid)
         selected.append(song)
 
     for item in selected:
@@ -412,12 +521,20 @@ async def recommend_for_user(
     limit: int = 12,
     seed_song: Optional[Dict[str, Any]] = None,
     discovery_ratio: float = DISCOVERY_RATIO,
+    exclude_ids: Optional[Iterable[str]] = None,
 ) -> Dict[str, Any]:
     """Return ranked real-catalogue tracks plus the profile that produced them."""
     from app.services.saavn_service import search_tracks
 
     profile = await get_taste_profile_v2(user_id)
-    recent_ids = {str(e.get("song_id")) for e in await _load_events(user_id) if e.get("song_id")}
+    events = await _load_events(user_id)
+    recent_ids = {str(e.get("song_id")) for e in events if e.get("song_id")}
+    if exclude_ids:
+        recent_ids.update(str(item) for item in exclude_ids if item)
+    session_profile = (
+        build_taste_profile(events[:50], now=datetime.now(timezone.utc))
+        if events else None
+    )
 
     seed = seed_song or {}
     if not profile.get("sample_count") and not seed:
@@ -434,6 +551,9 @@ async def recommend_for_user(
             queries.append(f"{seed_genre} songs")
         elif seed_lang:
             queries.append(f"{seed_lang} songs")
+        seed_album = seed.get("film") or seed.get("album")
+        if seed_album:
+            queries.append(f"{seed_album} songs")
         mood = seed.get("mood_tag") or seed.get("mood")
         if mood:
             queries.append(f"{mood} songs")
@@ -449,7 +569,7 @@ async def recommend_for_user(
 
     import asyncio
 
-    unique_queries = list(dict.fromkeys(queries))[:5]
+    unique_queries = list(dict.fromkeys(queries))[:6]
     results = await asyncio.gather(
         *[search_tracks(q, limit=max(limit, 10)) for q in unique_queries],
         return_exceptions=True,
@@ -477,6 +597,7 @@ async def recommend_for_user(
         recent_ids=recent_ids,
         last_artist=seed.get("artist") or profile.get("last_artist"),
         discovery_ratio=discovery_ratio,
+        session_profile=session_profile,
     )
     return {"songs": selected, "profile": profile}
 

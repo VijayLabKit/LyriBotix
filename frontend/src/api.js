@@ -137,6 +137,10 @@ export async function searchMusic(query, limit = 10) {
   return apiRequest(`/music/search?query=${encodeURIComponent(query)}&limit=${limit}`);
 }
 
+export async function searchMusicGrouped(query, limit = 50) {
+  return apiRequest(`/music/search/grouped?query=${encodeURIComponent(query)}&limit=${limit}`);
+}
+
 export async function getTrack(trackId) {
   return apiRequest(`/music/track/${encodeURIComponent(trackId)}`);
 }
@@ -334,7 +338,7 @@ export async function getBecauseYouListened(limit = 8) {
   return apiRequest(`/ml/because-you-listened?limit=${limit}`);
 }
 
-export async function getQueueRecommendations(seed = {}, limit = 8) {
+export async function getQueueRecommendations(seed = {}, limit = 8, excludeIds = []) {
   const params = new URLSearchParams({ limit: String(limit) });
   if (seed.id) params.set("seed_id", String(seed.id));
   if (seed.title) params.set("seed_title", seed.title);
@@ -342,6 +346,12 @@ export async function getQueueRecommendations(seed = {}, limit = 8) {
   if (seed.genre) params.set("seed_genre", seed.genre);
   if (seed.language) params.set("seed_language", seed.language);
   if (seed.mood_tag || seed.mood) params.set("seed_mood", seed.mood_tag || seed.mood);
+  const album = seed.album || seed.film;
+  if (album) params.set("seed_album", album);
+  if (seed.year) params.set("seed_year", seed.year);
+  if (Array.isArray(excludeIds) && excludeIds.length) {
+    params.set("exclude_ids", excludeIds.slice(-60).join(","));
+  }
   return apiRequest(`/ml/queue?${params.toString()}`);
 }
 

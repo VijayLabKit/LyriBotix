@@ -18,6 +18,7 @@ const VARIANT_WORDS = new Set([
   "lofi", "lo", "fi", "remix", "mix", "mashup", "slowed", "reverb", "reverbed",
   "cover", "teaser", "instrumental", "karaoke", "version", "live", "audio",
   "lyric", "lyrics", "video", "remastered", "female", "male", "duet", "reprise",
+  "flip", "edit",
 ]);
 
 export function titleKey(song) {
