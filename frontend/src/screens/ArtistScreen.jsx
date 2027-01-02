@@ -9,7 +9,7 @@ import ImagePicker from "../components/ImagePicker";
 import { EmptyState, ErrorState, SkeletonRows } from "../components/StateViews";
 
 export default function ArtistScreen() {
-  const { selectedArtist, navigate, getArtistProfile, saveArtistProfile, toast } = useApp();
+  const { selectedArtist, goBack, getArtistProfile, saveArtistProfile, toast } = useApp();
   const { playTrack } = usePlayer();
 
   const artistName = (selectedArtist || "").trim();
@@ -83,7 +83,7 @@ export default function ArtistScreen() {
   return (
     <div className="artist-page">
       <div className="screen-top">
-        <button className="btn-icon" aria-label="Back" onClick={() => navigate("library")}>
+        <button className="btn-icon" aria-label="Back" onClick={() => goBack("library")}>
           <ArrowLeft size={20} />
         </button>
         <h1 className="screen-heading">{artistName || "Artist"}</h1>

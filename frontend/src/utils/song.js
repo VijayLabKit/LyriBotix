@@ -24,6 +24,14 @@ export function normalizeSong(song) {
     audio_url: songAudio(song),
     preview_url: songAudio(song),
     duration: song.duration || song.duration_seconds || 0,
+    source: song.source || (String(id || "").includes(":") ? String(id).split(":")[0] : "saavn"),
+    stream_type: song.stream_type || (song.source === "youtube" ? "embed" : "audio"),
+    embed_url: song.embed_url || null,
+    video_id: song.video_id || (String(id || "").startsWith("youtube:") ? String(id).slice(8) : null),
+    category: song.category || null,
+    license: song.license || null,
+    attribution: song.attribution || null,
+    is_preview: Boolean(song.is_preview),
   };
 }
 

@@ -23,6 +23,7 @@ import RangeSlider from "./RangeSlider";
 import TrackMenu from "./TrackMenu";
 import LyricsPanel from "./LyricsPanel";
 import NowPlayingDetails from "./NowPlayingDetails";
+import useOverlayBack from "../hooks/useOverlayBack";
 
 const REPEAT_LABELS = { off: "Repeat off", all: "Repeat all", one: "Repeat one" };
 
@@ -45,6 +46,7 @@ export default function NowPlaying() {
   } = usePlayer();
   const { nowPlayingOpen, setNowPlayingOpen, isLiked, toggleLike, setAddToPlaylistTrack, navigate } = useApp();
   const [lyricsOpen, setLyricsOpen] = useState(false);
+  useOverlayBack(Boolean(nowPlayingOpen && lyricsOpen), setLyricsOpen);
 
   useEffect(() => {
     if (!nowPlayingOpen) return;
@@ -60,6 +62,7 @@ export default function NowPlaying() {
   if (!nowPlayingOpen || !currentSong) return null;
 
   const artistName = currentSong.artist || "Unknown Artist";
+  const isYouTube = currentSong.source === "youtube" || currentSong.stream_type === "embed";
   const openArtist = () => {
     setLyricsOpen(false);
     setNowPlayingOpen(false);
@@ -113,12 +116,18 @@ export default function NowPlaying() {
         </div>
 
         <div className="now-playing-cover-wrap">
-          <AlbumArt
-            image={currentSong.image || currentSong.image_url}
-            alt={currentSong.title}
-            size="100%"
-            radius="4px"
-          />
+          {isYouTube ? (
+            <div className="now-playing-yt-cover" aria-label="YouTube video plays in the video panel">
+              <span>YouTube video</span>
+            </div>
+          ) : (
+            <AlbumArt
+              image={currentSong.image || currentSong.image_url}
+              alt={currentSong.title}
+              size="100%"
+              radius="4px"
+            />
+          )}
         </div>
 
         <div className="now-playing-meta">
@@ -130,6 +139,9 @@ export default function NowPlaying() {
           </div>
           {currentSong.mood && <MoodBadge mood={currentSong.mood} />}
         </div>
+        {isYouTube && (
+          <p className="yt-hint" role="note">Keep this screen open to play</p>
+        )}
 
         <div className="now-playing-actions">
           <button

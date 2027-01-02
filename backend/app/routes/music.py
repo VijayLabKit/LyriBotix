@@ -26,6 +26,8 @@ from app.services.music_service import (
     search_tracks_grouped,
     get_mood_mix_playlists,
     get_track_lyrics,
+    get_stream_info,
+    list_sources,
 )
 from ml.recommendation_engine import run_recommendation_pipeline
 from ml.ranking_engine import rank_songs_advanced
@@ -111,6 +113,23 @@ async def search_grouped(
     result = await search_tracks_grouped(query, limit=limit, taste=taste)
     background_tasks.add_task(record_search, user_id, query, int(result.get("total", 0)))
     return result
+
+
+@router.get("/sources")
+async def music_sources(_=Depends(get_current_user)):
+    """List the music sources, their state and terms."""
+    return {"sources": await list_sources()}
+
+
+@router.get("/track/{track_id}/stream")
+async def track_stream(track_id: str, _=Depends(get_current_user)):
+    """Return fresh stream info (direct URL or embed) for a track."""
+    if not track_id or len(track_id) > 200:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid track id.")
+    info = await get_stream_info(track_id)
+    if not info:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Stream not found.")
+    return info
 
 
 @router.get("/track/{track_id}", response_model=SongOut)

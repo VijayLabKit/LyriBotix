@@ -48,7 +48,7 @@ import math
 import re
 import time
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from app import database
@@ -138,7 +138,7 @@ DNA_DIMENSIONS = {
         "algorithm": "(1 - H_norm(hour_distribution)) × 100",
     },
     "engagement_intensity": {
-        "label": "Engagement Level",
+        "label": "Engagement Energy",
         "description": "How actively you interact with music (sigmoid of rate/day)",
         "algorithm": "σ(interactions_per_day / 5) × 100",
     },
@@ -158,6 +158,41 @@ def _get_db():
 #  Dimension Computations — All from REAL data + mathematical algorithms
 # ══════════════════════════════════════════════════════════════════════════════
 
+def _event_duration_seconds(event: Dict) -> float:
+    extra = event.get("extra") or {}
+    for value in (
+        event.get("duration_seconds"),
+        extra.get("duration_seconds"),
+        event.get("song_duration"),
+    ):
+        try:
+            if value and float(value) > 0:
+                return float(value)
+        except (TypeError, ValueError):
+            continue
+    return 0.0
+
+
+def _completion_rates(extended: List[Dict]) -> List[float]:
+    """Completion ratios from explicit completion_rate or listen_time/duration."""
+    rates: List[float] = []
+    for i in extended:
+        value = i.get("completion_rate")
+        if value is None and i.get("listen_time_seconds") is not None:
+            duration = _event_duration_seconds(i)
+            if duration > 0:
+                try:
+                    value = min(1.0, float(i.get("listen_time_seconds")) / duration)
+                except (TypeError, ValueError):
+                    value = None
+        if value is not None:
+            try:
+                rates.append(max(0.0, min(1.0, float(value))))
+            except (TypeError, ValueError):
+                continue
+    return rates
+
+
 def _compute_listening_depth(extended: List[Dict], all_interactions: List[Dict]) -> float:
     """
     EWMA of completion rates.
@@ -165,31 +200,32 @@ def _compute_listening_depth(extended: List[Dict], all_interactions: List[Dict])
     EWMA_t = α × x_t + (1-α) × EWMA_{t-1}
     with α=0.3 (moderately reactive to recent tracks).
 
-    Fallback: like:play ratio when no completion data.
+    Uses explicit completion_rate, then listen_time_seconds / duration.
+    Fallback: average listened seconds over known durations, then like:play ratio.
     """
-    completion_rates = [
-        i["completion_rate"]
-        for i in extended
-        if i.get("completion_rate") is not None
-    ]
-
+    completion_rates = _completion_rates(extended)
     if len(completion_rates) >= 3:
-        # Sort chronologically for EWMA
         avg = ewma(completion_rates, alpha=0.3)
         return min(100.0, avg * 100)
 
-    # Fallback proxy
-    plays = sum(
+    # Second fallback: total listened time relative to known track durations.
+    listened = 0.0
+    total_duration = 0.0
+    for i in list(extended) + list(all_interactions):
+        try:
+            listened += max(0.0, float(i.get("listen_time_seconds") or 0.0))
+        except (TypeError, ValueError):
+            pass
+        total_duration += _event_duration_seconds(i)
+    if played := sum(
         1 for i in all_interactions
-        if i.get("event_type") in ("song_played", "song_completed")
-    )
-    likes = sum(
-        1 for i in all_interactions
-        if i.get("event_type") == "song_liked"
-    )
-    if plays == 0:
-        return 0.0
-    return min(100.0, (likes / plays) * 200)
+        if i.get("event_type") in ("song_played", "song_completed", "song_listened")
+    ):
+        if total_duration > 0 and listened > 0:
+            return min(100.0, (listened / total_duration) * 100)
+        likes = sum(1 for i in all_interactions if i.get("event_type") == "song_liked")
+        return min(100.0, (likes / played) * 200)
+    return 0.0
 
 
 def _positive_genres(all_interactions: List[Dict]) -> List[str]:
@@ -287,22 +323,35 @@ def _compute_loyalty_index(all_interactions: List[Dict]) -> float:
     return round((1.0 - gini) * 100, 1)
 
 
+def _parse_ts(ts) -> Optional[datetime]:
+    if isinstance(ts, datetime):
+        return ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
+    if isinstance(ts, str):
+        try:
+            parsed = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return None
+
+
 def _compute_time_patterns(all_interactions: List[Dict]) -> float:
     """
-    1 - Shannon Entropy of hour-of-day distribution.
+    1 - Shannon Entropy of IST hour-of-day distribution.
 
     Low entropy = concentrated in specific hours → strong rhythm.
     High entropy = spread across all hours → no pattern.
 
     score = (1 - H_norm(hour_dist)) × 100
     """
+    ist = timezone(timedelta(hours=5, minutes=30))
     hours = []
     for i in all_interactions:
-        ts = i.get("timestamp") or i.get("created_at")
-        if ts and isinstance(ts, datetime):
-            hours.append(str(ts.hour))
+        ts = _parse_ts(i.get("timestamp") or i.get("created_at"))
+        if ts:
+            hours.append(str(ts.astimezone(ist).hour))
 
-    if len(hours) < 5:
+    if len(hours) < 3:
         return 0.0
 
     hour_counts = Counter(hours)
@@ -375,6 +424,14 @@ async def build_music_dna(user_id: str) -> Dict[str, Any]:
     if db is None:
         return _empty_dna(user_id)
 
+    # Fill missing genre/mood from reliable catalogue metadata so Insights
+    # has real data instead of showing zeros.
+    try:
+        from app.services.metadata_service import backfill_user_metadata
+        await backfill_user_metadata(user_id)
+    except Exception:
+        pass
+
     # Load data with bounds
     interactions = await db.user_interactions.find(
         {"user_id": user_id}
@@ -399,25 +456,34 @@ async def build_music_dna(user_id: str) -> Dict[str, Any]:
     mood_values = _collect_moods(mood_history, all_interactions)
     play_count = len(artist_values)
 
+    completion_data = _completion_rates(extended)
+    valid_timestamps = sum(
+        1 for i in all_interactions
+        if _parse_ts(i.get("timestamp") or i.get("created_at"))
+    )
+    try:
+        playlists_count = await db.playlists.count_documents({"user_id": user_id})
+    except Exception:
+        playlists_count = 0
     sample_sizes = {
-        "listening_depth": sum(1 for i in extended if i.get("completion_rate") is not None) or play_count,
+        "listening_depth": len(completion_data),
         "mood_volatility": len(mood_values),
         "genre_diversity": len(genre_values),
         "discovery_appetite": play_count,
         "loyalty_index": play_count,
-        "time_patterns": len(all_interactions),
+        "time_patterns": valid_timestamps,
         "engagement_intensity": len(all_interactions),
-        "curator_score": sum(1 for i in all_interactions if "playlist" in str(i.get("event_type", ""))),
+        "curator_score": playlists_count,
     }
     has_data_map = {
-        "listening_depth": sample_sizes["listening_depth"] >= 3,
+        "listening_depth": len(completion_data) >= 3,
         "mood_volatility": len(mood_values) >= 3 and len(set(mood_values)) >= 2,
         "genre_diversity": len(genre_values) >= 3 and len(set(genre_values)) >= 2,
         "discovery_appetite": play_count >= MIN_TRAIT_SAMPLES,
         "loyalty_index": play_count >= MIN_TRAIT_SAMPLES,
-        "time_patterns": len(all_interactions) >= 5,
+        "time_patterns": valid_timestamps >= 3,
         "engagement_intensity": len(all_interactions) >= 3,
-        "curator_score": sample_sizes["curator_score"] >= 1,
+        "curator_score": playlists_count >= 1,
     }
 
     scores = {
@@ -428,7 +494,8 @@ async def build_music_dna(user_id: str) -> Dict[str, Any]:
         "loyalty_index": _compute_loyalty_index(all_interactions),
         "time_patterns": _compute_time_patterns(all_interactions),
         "engagement_intensity": _compute_engagement_intensity(all_interactions),
-        "curator_score": _compute_curator_score(all_interactions),
+        # Curator is based on created playlists, matching the Insights label.
+        "curator_score": round(min(100.0, playlists_count * 20.0), 1),
     }
     scores = {
         k: round(v, 1) if has_data_map.get(k, True) else 0.0
@@ -460,6 +527,19 @@ async def build_music_dna(user_id: str) -> Dict[str, Any]:
     genre_counter = Counter(_positive_genres(all_interactions))
     artist_counter = Counter(_positive_artists(all_interactions))
 
+    # Persona name comes from the SAME top-artist / top-genre counters used by
+    # Top Artists, so the hero card and the artist list never disagree.
+    top_artist_name = artist_counter.most_common(1)[0][0].title() if artist_counter else None
+    top_genre_name = genre_counter.most_common(1)[0][0].title() if genre_counter else None
+    if top_artist_name:
+        persona = f"{top_artist_name} Fan"
+    elif top_genre_name:
+        persona = f"{top_genre_name} Fan"
+    elif with_data:
+        persona = dominant["label"]
+    else:
+        persona = "Music Explorer"
+
     # Load Bayesian data from taste profile for enrichment
     taste = await db.user_taste_profile.find_one({"user_id": user_id})
     bayesian_summary = {}
@@ -477,8 +557,11 @@ async def build_music_dna(user_id: str) -> Dict[str, Any]:
         "user_id": user_id,
         "scores": scores,
         "dna_display": dna_display,
-        "dominant_trait": dominant["label"],
+        "dominant_trait": persona,
+        "persona": persona,
+        "dominant_dimension": dominant["label"],
         "dominant_score": dominant["score"],
+        "playlists_count": playlists_count,
         "top_genres": [g.title() for g, _ in genre_counter.most_common(5) if g],
         "top_artists": [a.title() for a, _ in artist_counter.most_common(5) if a],
         "bayesian_genre_summary": bayesian_summary,

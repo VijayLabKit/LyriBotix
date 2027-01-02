@@ -55,8 +55,9 @@ function ActiveScreen() {
 
 function ShellContent() {
   const { currentSong } = usePlayer();
-  const { activePage, profileOpen } = useApp();
+  const { activePage, profileOpen, nowPlayingOpen } = useApp();
   const isChat = activePage === "chat" && !profileOpen;
+  const isYouTube = currentSong?.source === "youtube" || currentSong?.stream_type === "embed";
 
   return (
     <div className="app-shell">
@@ -64,7 +65,7 @@ function ShellContent() {
       <div className="main-column">
         <Header />
         <DesktopTopBar />
-        <main className={`screen-scroll${currentSong ? "" : " no-player"}${isChat ? " chat-scroll" : ""}`}>
+        <main className={`screen-scroll${currentSong ? "" : " no-player"}${isChat ? " chat-scroll" : ""}${nowPlayingOpen ? " player-open" : ""}`}>
           <div className="screen-inner"><ActiveScreen /></div>
         </main>
       </div>
@@ -73,6 +74,11 @@ function ShellContent() {
       <MiniPlayer />
       <DesktopPlayerBar />
       <NowPlaying />
+      <div
+        id="yt-dock-slot"
+        className={`yt-dock-slot${isYouTube ? " active" : ""}${nowPlayingOpen ? " in-now-playing" : ""}`}
+        aria-label="YouTube video player"
+      />
       <ToastStack />
       <ConfirmDialog />
       <AddToPlaylistSheet />

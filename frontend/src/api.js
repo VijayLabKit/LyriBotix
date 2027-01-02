@@ -414,3 +414,13 @@ export async function getAdminUsers(limit = 50, offset = 0) {
 export async function getAdminLogins(limit = 50, offset = 0) {
   return apiRequest(`/admin/logins?limit=${limit}&offset=${offset}`);
 }
+export async function getAdminMusicSources() {
+  return apiRequest("/admin/music-sources");
+}
+
+export async function setAdminMusicSource(name, enabled) {
+  return apiRequest(`/admin/music-sources/${encodeURIComponent(name)}`, {
+    method: "PUT",
+    body: JSON.stringify({ enabled: Boolean(enabled) }),
+  });
+}

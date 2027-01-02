@@ -6,6 +6,7 @@ import { searchMusic } from "../api";
 import { extractList, songId } from "../utils/song";
 import useLyrics from "../hooks/useLyrics";
 import AlbumArt from "./AlbumArt";
+import useOverlayBack from "../hooks/useOverlayBack";
 
 /**
  * Shared Now Playing detail sections used by the desktop sidebar and the
@@ -26,6 +27,7 @@ export default function NowPlayingDetails() {
   const { lyrics, loading: lyricsLoading } = useLyrics(currentSong);
 
   const [showQueue, setShowQueue] = useState(false);
+  useOverlayBack(showQueue, setShowQueue);
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [artistSongs, setArtistSongs] = useState([]);
   const [artistSongsLoading, setArtistSongsLoading] = useState(false);

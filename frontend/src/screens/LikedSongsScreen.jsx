@@ -8,7 +8,7 @@ import { EmptyState } from "../components/StateViews";
 import RelatedTracks from "../components/RelatedTracks";
 
 export default function LikedSongsScreen() {
-  const { likedSongs, navigate } = useApp();
+  const { likedSongs, navigate , goBack } = useApp();
   const { playTrack } = usePlayer();
   const [query, setQuery] = useState("");
 
@@ -35,7 +35,7 @@ export default function LikedSongsScreen() {
         <button
           className="btn-icon"
           aria-label="Back to Library"
-          onClick={() => navigate("library")}
+          onClick={() => goBack("library")}
         >
           <ArrowLeft size={20} />
         </button>

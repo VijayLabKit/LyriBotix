@@ -24,6 +24,16 @@ export default function LibraryScreen() {
   const [newName, setNewName] = useState("");
   const [editingPlaylist, setEditingPlaylist] = useState(null);
 
+  // Liked Songs has its own row, so never show a duplicate "Liked" playlist.
+  const visiblePlaylists = useMemo(
+    () =>
+      (playlists || []).filter((pl) => {
+        const name = String(pl?.name || "").trim().toLowerCase();
+        return name !== "liked" && name !== "liked songs";
+      }),
+    [playlists]
+  );
+
   const artists = useMemo(() => {
     const map = new Map();
     const all = [...likedSongs];
@@ -143,7 +153,7 @@ export default function LibraryScreen() {
             </button>
           </div>
 
-          {playlists.map((pl, i) => {
+          {visiblePlaylists.map((pl, i) => {
             const count = playlistCount(pl);
             const plId = songId(pl) || pl.id || pl._id;
             const cover = playlistCover(pl);

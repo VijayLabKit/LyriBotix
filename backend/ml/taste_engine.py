@@ -524,7 +524,7 @@ async def recommend_for_user(
     exclude_ids: Optional[Iterable[str]] = None,
 ) -> Dict[str, Any]:
     """Return ranked real-catalogue tracks plus the profile that produced them."""
-    from app.services.saavn_service import search_tracks
+    from app.services.music_service import search_tracks
 
     profile = await get_taste_profile_v2(user_id)
     events = await _load_events(user_id)

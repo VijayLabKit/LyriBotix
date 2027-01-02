@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { MoreVertical } from "lucide-react";
+import useOverlayBack from "../hooks/useOverlayBack";
 
 export default function TrackMenu({ items, label = "More options" }) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef(null);
+  useOverlayBack(open, setOpen);
 
   useEffect(() => {
     if (!open) return;

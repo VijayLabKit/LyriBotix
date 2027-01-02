@@ -30,6 +30,14 @@ class Settings(BaseSettings):
     SAAVN_API_BASE: str = "https://www.jiosaavn.com/api.php"
     SAAVN_TIMEOUT: int = 12
 
+    # Multi-source music providers. Keys stay on the server only.
+    AUDIUS_API_KEY: str = ""
+    JAMENDO_CLIENT_ID: str = ""
+    YOUTUBE_API_KEY: str = ""
+    YOUTUBE_DAILY_SEARCH_QUOTA: int = 100
+    YOUTUBE_CACHE_DAYS: int = 30
+    PROVIDER_TIMEOUT: float = 4.0
+
     RATE_LIMIT_CHAT: int = 30
     RATE_LIMIT_LOGIN: int = 10
     RATE_LIMIT_GLOBAL: int = 120

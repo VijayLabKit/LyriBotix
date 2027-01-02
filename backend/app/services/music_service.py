@@ -1,22 +1,19 @@
-"""
-LyriBotix – Music Service (JioSaavn)
-=====================================
-Unified pass-through to saavn_service.py for API stability.
-Routes import from this module to query Indian and global music tracks.
+"""LyriBotix - Music service across all enabled providers.
+
+Keeps the old function names while routing search, lookup and streams through
+the provider layer (JioSaavn, Audius, Jamendo, YouTube).
 """
 
 from typing import Any, Dict, List, Optional
 
+from app.services import providers
 from app.services.saavn_service import (
+    get_mood_mix_playlists as _saavn_mood_mix,
     get_recommendations_by_mood as _saavn_mood,
     get_popular_tracks as _saavn_popular,
-    search_tracks as _saavn_search,
-    search_tracks_grouped as _saavn_search_grouped,
-    get_track_by_id as _saavn_track,
+    get_track_lyrics as _saavn_lyrics,
     search_by_artist as _saavn_artist_tracks,
     get_genre_tracks as _saavn_genre,
-    get_mood_mix_playlists as _saavn_mood_mix,
-    get_track_lyrics as _saavn_lyrics,
 )
 
 
@@ -37,8 +34,8 @@ async def search_tracks(
     deep: bool = False,
     taste: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
-    """Search for tracks matching a text query."""
-    return await _saavn_search(query=query, limit=limit, deep=deep, taste=taste)
+    """Search all enabled sources in parallel, merge and rank."""
+    return await providers.search_all(query=query, limit=limit, deep=deep, taste=taste)
 
 
 async def search_tracks_grouped(
@@ -47,12 +44,27 @@ async def search_tracks_grouped(
     taste: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Search and group results as Top result, Songs, Artists and Albums."""
-    return await _saavn_search_grouped(query=query, limit=limit, taste=taste)
+    return await providers.search_grouped_all(query=query, limit=limit, taste=taste)
 
 
 async def get_track_by_id(track_id: str) -> Optional[Dict[str, Any]]:
-    """Fetch a single track by its ID."""
-    return await _saavn_track(track_id)
+    """Fetch a single track by its source-prefixed or Saavn id."""
+    return await providers.get_track_by_id(track_id)
+
+
+async def get_stream_info(track_id: str) -> Optional[Dict[str, Any]]:
+    """Return fresh stream info (URL or embed) for a track."""
+    return await providers.get_stream_info(track_id)
+
+
+async def list_sources() -> List[Dict[str, Any]]:
+    """List providers with enabled state and terms."""
+    return await providers.list_source_statuses()
+
+
+async def set_source_enabled(name: str, enabled: bool) -> bool:
+    """Admin toggle for one source."""
+    return await providers.set_source_enabled(name, enabled)
 
 
 async def get_popular_tracks(limit: int = 12) -> List[Dict[str, Any]]:
@@ -76,5 +88,11 @@ async def get_mood_mix_playlists(user_id: Optional[str] = None) -> List[Dict[str
 
 
 async def get_track_lyrics(track_id: str) -> str:
-    """Fetch plain-text lyrics for a track from JioSaavn."""
-    return await _saavn_lyrics(track_id)
+    """Fetch licensed plain-text lyrics for a JioSaavn track."""
+    raw = str(track_id or "")
+    if ":" in raw:
+        source, rest = raw.split(":", 1)
+        if source != "saavn":
+            return ""
+        raw = rest
+    return await _saavn_lyrics(raw)

@@ -60,6 +60,11 @@ async def lifespan(app: FastAPI):
     logger.info("LyriBotix API shutting down…")
     await ai_service.close_http_client()
     await saavn_service.close_http_client()
+    try:
+        from app.services import providers
+        await providers.close_all()
+    except Exception:
+        pass
     await close_db()
     # Cancel any still-pending background tasks cleanly.
     try:

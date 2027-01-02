@@ -28,6 +28,9 @@ export default function MiniPlayer() {
         <div className="mini-player-info">
           <div className="row-title">{currentSong.title}</div>
           <div className="sub-title">{currentSong.artist}</div>
+          {(currentSong.source === "youtube" || currentSong.stream_type === "embed") && (
+            <div className="yt-mini-hint">Keep this screen open to play</div>
+          )}
         </div>
       </button>
       <button

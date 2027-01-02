@@ -54,6 +54,7 @@ export default function SearchScreen() {
     addRecentSearch,
     removeRecentSearch,
     navigate,
+    goBack,
   } = useApp();
 
   const [grouped, setGrouped] = useState(EMPTY_GROUP);
@@ -135,7 +136,7 @@ export default function SearchScreen() {
           onClick={() => {
             setSearchQuery("");
             setResultLimit(PAGE_SIZE);
-            navigate("home");
+            goBack("home");
           }}
         >
           Cancel

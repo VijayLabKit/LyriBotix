@@ -166,6 +166,43 @@ async def _saavn_get(
 
 # ── Track Normalization ────────────────────────────────────────────────────────
 
+def _singer_names(item: Dict, more_info: Dict) -> str:
+    """Return only performer names from JioSaavn's artist map.
+
+    JioSaavn sometimes puts lyricists/composers in artist fields; those must
+    never be shown as singers or counted as Top Artists.
+    """
+    artist_map = item.get("artistMap") or more_info.get("artistMap") or {}
+    if isinstance(artist_map, dict):
+        names: List[str] = []
+        for role_key in ("primary_artists", "singers", "featured_artists"):
+            entries = artist_map.get(role_key)
+            if isinstance(entries, list):
+                for entry in entries:
+                    if isinstance(entry, dict):
+                        role = str(entry.get("role") or role_key).lower()
+                        name = str(entry.get("name") or "").strip()
+                        if not name:
+                            continue
+                        if role in {"lyricist", "music", "composer", "director", "producer", "starring"}:
+                            continue
+                        if name not in names:
+                            names.append(name)
+                    elif str(entry).strip():
+                        name = str(entry).strip()
+                        if name not in names:
+                            names.append(name)
+        if names:
+            return ", ".join(names)
+    raw = (
+        item.get("primary_artists")
+        or item.get("singers")
+        or item.get("artist")
+        or ""
+    )
+    return str(raw).strip() or "JioSaavn Artist"
+
+
 def _normalize_track(
     item: Dict,
     mood: str = "",
@@ -180,14 +217,9 @@ def _normalize_track(
     raw_title = item.get("song") or item.get("title") or item.get("name") or "Unknown Track"
     title = raw_title.replace("&quot;", '"').replace("&amp;", "&").replace("&#039;", "'")
     
-    # Artist & Album
-    artist = (
-        item.get("primary_artists")
-        or item.get("singers")
-        or item.get("music")
-        or item.get("artist")
-        or "JioSaavn Artist"
-    ).replace("&quot;", '"').replace("&amp;", "&").replace("&#039;", "'")
+    # Artist & Album — use only singers/performers, never lyricists or composers.
+    more_artist_meta = item.get("more_info") or {}
+    artist = _singer_names(item, more_artist_meta).replace("&quot;", '"').replace("&amp;", "&").replace("&#039;", "'")
     
     album = (item.get("album") or "").replace("&quot;", '"').replace("&amp;", "&").replace("&#039;", "'")
 
@@ -267,6 +299,11 @@ def _normalize_track(
         "mood_tag": mood,
         "tags": [tag for tag in (language, genre, mood) if tag],
         "source": "saavn",
+        "license": "JioSaavn public music catalogue. Playback uses the official JioSaavn stream URL.",
+        "attribution": f"{artist} — {title} (JioSaavn)",
+        "stream_type": "audio",
+        "is_preview": False,
+        "category": None,
         "audio_url": audio_url,
         "preview_url": audio_url,
         "audiodownload": audio_url,

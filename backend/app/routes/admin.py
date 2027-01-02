@@ -19,8 +19,10 @@ from app.schemas.schemas import (
     AdminOverview,
     AdminUserOut,
     AdminUsersResponse,
+    MusicSourceToggleRequest,
 )
 from app.services.auth_service import is_admin_email
+from app.services.music_service import list_sources, set_source_enabled
 
 router = APIRouter()
 settings = get_settings()
@@ -103,6 +105,26 @@ async def _top_values(db, collection_name: str, field: str, match: dict, limit: 
         for row in rows
         if row.get("_id") not in (None, "")
     ]
+
+
+@router.get("/music-sources")
+async def admin_music_sources(_admin=Depends(get_admin_user)):
+    """List music sources so an admin can enable or disable each one."""
+    return {"sources": await list_sources()}
+
+
+@router.put("/music-sources/{name}")
+async def admin_toggle_music_source(
+    name: str,
+    payload: MusicSourceToggleRequest,
+    _admin=Depends(get_admin_user),
+):
+    """Enable or disable one music source."""
+    ok = await set_source_enabled(name, payload.enabled)
+    if not ok:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="Unknown music source.")
+    return {"sources": await list_sources()}
 
 
 @router.get("/overview", response_model=AdminOverview)

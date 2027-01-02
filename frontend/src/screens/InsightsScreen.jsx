@@ -192,7 +192,7 @@ export default function InsightsScreen() {
 
   const pickStat = (...keys) => {
     for (const key of keys) {
-      const found = insightsRoot?.[key] ?? statsRootRaw?.[key] ?? profileStats?.[key];
+      const found = insightsRoot?.[key] ?? statsRootRaw?.[key] ?? profileStats?.[key] ?? dnaRoot?.[key];
       if (typeof found === "number" && Number.isFinite(found)) return found;
     }
     return null;
@@ -202,7 +202,7 @@ export default function InsightsScreen() {
     ["Songs Played", pickStat("total_songs_played", "total_plays", "songs_played")],
     ["Listening Minutes", pickStat("total_listening_minutes", "listening_minutes")],
     ["Liked Songs", pickStat("liked_songs", "total_likes", "total_liked_songs")],
-    ["Playlists", pickStat("playlists_count", "total_playlists")],
+    ["Created playlists", pickStat("playlists_count", "total_playlists")],
     ["Unique Artists", pickStat("unique_artists", "artists_count")],
     ["Unique Genres", pickStat("unique_genres", "genres_count")],
     ["Current Streak", pickStat("streak_days", "current_streak")],
@@ -260,9 +260,10 @@ export default function InsightsScreen() {
   const activityTotal = activity.reduce((sum, entry) => sum + entry.value, 0);
   const insightList = normalizeInsights(insightsData);
 
-  const totalEvents = Number(dnaRoot.total_interactions ?? insightsRoot.total_positive_events ?? 0);
+  const totalEvents = Number(
+    dnaRoot.total_interactions ?? insightsRoot.total_positive_events ?? 0
+  );
   const hasEnough = totalEvents >= 3;
-  const traitMax = Math.max(1, ...traits.map((t) => (t.hasData ? t.value : 0)));
   const genreAxisWidth = Math.min(
     190,
     Math.max(110, Math.max(0, ...genres.map((g) => String(g.name).length)) * 6.6 + 18)
@@ -382,7 +383,7 @@ export default function InsightsScreen() {
                     <div className="trait-bar">
                       <div
                         className="trait-bar-fill"
-                        style={{ width: `${Math.min(100, Math.max(4, (trait.value / traitMax) * 100))}%` }}
+                        style={{ width: `${Math.min(100, Math.max(0, trait.value))}%` }}
                       />
                     </div>
                   ) : (

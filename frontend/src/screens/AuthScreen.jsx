@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { login, signup } from "../api";
 import { useApp } from "../hooks/useApp";
-import AuthCollage from "../components/AuthCollage";
+import AuthHero from "../components/AuthHero";
 import { LyriBotixLogo } from "../components/LyriBotixLogo";
 
 export default function AuthScreen() {
@@ -51,7 +51,7 @@ export default function AuthScreen() {
 
   return (
     <div className="auth-screen">
-      <AuthCollage />
+      <AuthHero />
 
       <div className="auth-body">
         <LyriBotixLogo size="lg" showSub={false} />

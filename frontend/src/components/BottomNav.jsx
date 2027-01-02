@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "../hooks/useApp";
+import useOverlayBack from "../hooks/useOverlayBack";
 
 const ITEMS = [
   { id: "home", label: "Home", icon: Home },
@@ -26,6 +27,7 @@ const MORE_PAGES = new Set(["chat", "insights", "dna", "analytics", "admin"]);
 export default function BottomNav() {
   const { activePage, navigate, setProfileOpen, currentUser, logout, confirm } = useApp();
   const [moreOpen, setMoreOpen] = useState(false);
+  useOverlayBack(moreOpen, setMoreOpen);
 
   useEffect(() => {
     if (!moreOpen) return;

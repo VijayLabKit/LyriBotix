@@ -38,26 +38,6 @@ const MIX_ICONS = {
   energetic: Zap,
   relaxed: Moon,
 };
-const TAB_SLUGS = {
-  Trending: "trending",
-  Recommended: "recommended",
-  "Mood Mixes": "mood-mixes",
-  "Top 50": "top-50",
-  Ambient: "ambient",
-};
-const SLUG_TO_TAB = Object.fromEntries(
-  Object.entries(TAB_SLUGS).map(([label, slug]) => [slug, label])
-);
-
-function tabFromUrl() {
-  try {
-    const slug = new URLSearchParams(window.location.search).get("tab");
-    return SLUG_TO_TAB[slug] || "Trending";
-  } catch {
-    return "Trending";
-  }
-}
-
 async function loadTab(tab) {
   if (tab === "Recommended") {
     return { list: extractList(await getForYou(12)), mixes: [] };
@@ -104,19 +84,6 @@ export default function HomeScreen() {
   const [forYouLoading, setForYouLoading] = useState(true);
   const [because, setBecause] = useState({ title: "", songs: [] });
   const [becauseLoading, setBecauseLoading] = useState(true);
-
-  // Keep the selected tab in the URL so refresh and Back work.
-  useEffect(() => {
-    const initial = tabFromUrl();
-    if (initial !== activeTab) setActiveTab(initial);
-    const onPop = () => {
-      const next = tabFromUrl();
-      setActiveTab(next);
-    };
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -196,13 +163,6 @@ export default function HomeScreen() {
   const selectTab = (tab) => {
     if (tab === activeTab) return;
     setActiveTab(tab);
-    try {
-      const url = new URL(window.location.href);
-      url.searchParams.set("tab", TAB_SLUGS[tab]);
-      window.history.pushState({ tab }, "", url);
-    } catch {
-      // URL sync is non-critical.
-    }
   };
 
   const handleDeletePlaylist = async (pl) => {

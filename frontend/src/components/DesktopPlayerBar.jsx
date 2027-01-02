@@ -46,6 +46,9 @@ export default function DesktopPlayerBar() {
         <div className="desktop-player-meta">
           <div className="row-title truncate">{currentSong.title}</div>
           <div className="sub-title truncate">{currentSong.artist}</div>
+          {(currentSong.source === "youtube" || currentSong.stream_type === "embed") && (
+            <div className="yt-mini-hint">Keep this screen open to play</div>
+          )}
         </div>
         <button className="btn-icon" aria-label={liked ? "Unlike" : "Like"} onClick={() => toggleLike(currentSong)}>
           <Heart size={18} color={liked ? "var(--accent)" : "var(--text-secondary)"} fill={liked ? "var(--accent)" : "none"} />

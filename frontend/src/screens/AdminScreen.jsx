@@ -21,7 +21,13 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { getAdminLogins, getAdminOverview, getAdminUsers } from "../api";
+import {
+  getAdminLogins,
+  getAdminMusicSources,
+  getAdminOverview,
+  getAdminUsers,
+  setAdminMusicSource,
+} from "../api";
 import { useApp } from "../hooks/useApp";
 import { THEME } from "../theme";
 import { ErrorState } from "../components/StateViews";
@@ -162,21 +168,27 @@ function TrendChart({ title, data, color, unit = "" }) {
 }
 
 export default function AdminScreen() {
-  const { navigate } = useApp();
+  const { goBack } = useApp();
   const [overview, setOverview] = useState(null);
   const [users, setUsers] = useState([]);
   const [total, setTotal] = useState(0);
   const [logins, setLogins] = useState([]);
+  const [sources, setSources] = useState([]);
+  const [savingSource, setSavingSource] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
-    const [overviewRes, usersRes, loginsRes] = await Promise.allSettled([
+    const [overviewRes, usersRes, loginsRes, sourcesRes] = await Promise.allSettled([
       getAdminOverview(),
       getAdminUsers(50, 0),
       getAdminLogins(50, 0),
+      getAdminMusicSources(),
     ]);
+    if (sourcesRes.status === "fulfilled") {
+      setSources(Array.isArray(sourcesRes.value?.sources) ? sourcesRes.value.sources : []);
+    }
     if (overviewRes.status === "fulfilled") setOverview(overviewRes.value);
     if (usersRes.status === "fulfilled") {
       setUsers(Array.isArray(usersRes.value?.users) ? usersRes.value.users : []);
@@ -207,6 +219,18 @@ export default function AdminScreen() {
     };
   }, [load]);
 
+  const handleToggleSource = async (name, enabled) => {
+    setSavingSource(name);
+    try {
+      const res = await setAdminMusicSource(name, enabled);
+      if (Array.isArray(res?.sources)) setSources(res.sources);
+    } catch (err) {
+      setError(err.message || "Could not update music source.");
+    } finally {
+      setSavingSource("");
+    }
+  };
+
   const handleRefresh = async () => {
     setRefreshing(true);
     await load();
@@ -220,7 +244,7 @@ export default function AdminScreen() {
   return (
     <div className="admin-page">
       <div className="screen-top">
-        <button className="btn-icon" aria-label="Back" onClick={() => navigate("home")}>
+        <button className="btn-icon" aria-label="Back" onClick={() => goBack("home")}>
           <ArrowLeft size={20} />
         </button>
         <h1 className="screen-heading">Admin Panel</h1>
@@ -262,6 +286,48 @@ export default function AdminScreen() {
               </div>
             ))}
           </div>
+
+          <section className="panel admin-users-card" aria-label="Music sources">
+            <div className="section-head tight">
+              <h2 className="section-title">Music Sources</h2>
+              <span className="sub-title">Enable or disable each source</span>
+            </div>
+            {sources.length === 0 ? (
+              <p className="sub-title">No music sources found.</p>
+            ) : (
+              <div className="source-list">
+                {sources.map((source) => (
+                  <div key={source.name} className="source-row">
+                    <div className="source-text">
+                      <div className="row-title">{source.display_name || source.name}</div>
+                      <div className="sub-title">
+                        {source.enabled ? "Enabled" : "Disabled"}
+                        {source.requires_key && !source.configured ? " · key not set" : ""}
+                        {source.name === "youtube" && source.quota_remaining != null
+                          ? ` · ${source.quota_remaining} searches left today`
+                          : ""}
+                      </div>
+                      {source.terms?.license && (
+                        <div className="sub-title source-terms">{source.terms.license}</div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className={`btn ${source.enabled ? "btn-secondary" : "btn-accent"}`}
+                      disabled={savingSource === source.name}
+                      onClick={() => handleToggleSource(source.name, !source.enabled)}
+                    >
+                      {savingSource === source.name
+                        ? "Saving..."
+                        : source.enabled
+                          ? "Disable"
+                          : "Enable"}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
 
           <TrendChart title="User Sign-ups (last 30 days)" data={signupTrend} color={THEME.accent} />
           <TrendChart title="Listening Time (minutes, last 30 days)" data={listeningTrend} color="#7c6cff" unit=" min" />

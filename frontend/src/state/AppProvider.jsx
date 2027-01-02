@@ -21,6 +21,10 @@ import {
 } from "../api";
 import { readJSON, writeJSON } from "../hooks/useLocalStorage";
 import { normalizeSong, songId } from "../utils/song";
+import useOverlayBack, {
+  forgetClosedOverlayLayer,
+  isClosedOverlayLayer,
+} from "../hooks/useOverlayBack";
 
 const LIKED_SONGS_KEY = "lyribotix_liked_songs";
 const LIKED_IDS_KEY = "lyribotix_liked_ids";
@@ -52,6 +56,76 @@ function dedupeSongs(list) {
   return out;
 }
 
+
+const TAB_SLUGS = {
+  Trending: "trending",
+  Recommended: "recommended",
+  "Mood Mixes": "mood-mixes",
+  "Top 50": "top-50",
+  Ambient: "ambient",
+};
+const SLUG_TO_TAB = Object.fromEntries(
+  Object.entries(TAB_SLUGS).map(([label, slug]) => [slug, label])
+);
+const PAGE_PATHS = {
+  home: "/",
+  search: "/search",
+  library: "/library",
+  liked: "/liked",
+  playlists: "/playlists",
+  "mood-mix": "/mood-mix",
+  chat: "/chat",
+  insights: "/insights",
+  artist: "/artist",
+  playlist: "/playlist",
+  notifications: "/notifications",
+  admin: "/admin",
+};
+const PAGE_ALIASES = { dna: "insights", analytics: "insights" };
+
+function cleanOptions(options = {}) {
+  const out = {};
+  for (const key of ["artist", "playlistId", "mood", "tab", "query"]) {
+    const value = options[key];
+    if (value !== undefined && value !== null && value !== "") out[key] = String(value);
+  }
+  return out;
+}
+
+function routeUrl(page, options = {}) {
+  const target = PAGE_ALIASES[page] || page;
+  if (target === "artist") return `/artist/${encodeURIComponent(options.artist || "")}`;
+  if (target === "playlist") return `/playlist/${encodeURIComponent(options.playlistId || "")}`;
+  if (target === "home") {
+    const slug = TAB_SLUGS[options.tab];
+    return slug ? `/?tab=${slug}` : "/";
+  }
+  return PAGE_PATHS[target] || "/";
+}
+
+function parseLocation() {
+  try {
+    const path = (window.location.pathname || "/").replace(/\/+$/, "") || "/";
+    const params = new URLSearchParams(window.location.search || "");
+    if (path === "/" || path === "/index.html") {
+      const tab = SLUG_TO_TAB[params.get("tab")] || "Trending";
+      return { page: "home", options: tab !== "Trending" ? { tab } : {} };
+    }
+    const segs = path.split("/").filter(Boolean).map((part) => decodeURIComponent(part));
+    if (segs[0] === "artist" && segs[1]) return { page: "artist", options: { artist: segs[1] } };
+    if (segs[0] === "playlist" && segs[1]) return { page: "playlist", options: { playlistId: segs[1] } };
+    const page = PAGE_ALIASES[segs[0]] || segs[0];
+    if (PAGE_PATHS[page] && page !== "home") {
+      const opts = {};
+      if (page === "search" && params.get("q")) opts.query = params.get("q");
+      return { page, options: opts };
+    }
+    return { page: "home", options: {} };
+  } catch {
+    return { page: "home", options: {} };
+  }
+}
+
 export default function AppProvider({ children }) {
   const [booting, setBooting] = useState(() => Boolean(getToken()));
   const [isAuthed, setIsAuthed] = useState(() => Boolean(getToken()));
@@ -59,12 +133,14 @@ export default function AppProvider({ children }) {
     readJSON("lyribotix_user", null)
   );
 
-  const [activePage, setActivePage] = useState("home");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [activeTab, setActiveTab] = useState("Trending");
-  const [selectedMood, setSelectedMood] = useState("calm");
-  const [selectedPlaylistId, setSelectedPlaylistId] = useState(null);
-  const [selectedArtist, setSelectedArtist] = useState("");
+  const [initialRoute] = useState(parseLocation);
+
+  const [activePage, setActivePage] = useState(initialRoute.page);
+  const [searchQuery, setSearchQuery] = useState(initialRoute.options.query || "");
+  const [activeTab, setActiveTabState] = useState(initialRoute.options.tab || "Trending");
+  const [selectedMood, setSelectedMood] = useState(initialRoute.options.mood || "calm");
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState(initialRoute.options.playlistId || null);
+  const [selectedArtist, setSelectedArtist] = useState(initialRoute.options.artist || "");
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [addToPlaylistTrack, setAddToPlaylistTrack] = useState(null);
@@ -86,6 +162,9 @@ export default function AppProvider({ children }) {
   const [toasts, setToasts] = useState([]);
   const [confirmState, setConfirmState] = useState(null);
   const confirmResolver = useRef(null);
+  const routeRef = useRef({ page: initialRoute.page, options: initialRoute.options });
+  const depthRef = useRef(0);
+  const scrollPositionsRef = useRef(new Map());
 
   const toast = useCallback((message, type = "info") => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -114,6 +193,18 @@ export default function AppProvider({ children }) {
     confirmResolver.current = null;
     resolve?.(result);
   }, []);
+
+  // Every overlay gets a history layer so phone Back closes only the top one.
+  useOverlayBack(nowPlayingOpen, setNowPlayingOpen);
+  useOverlayBack(profileOpen, setProfileOpen);
+  const setAddTrackOpen = useCallback((open) => {
+    if (!open) setAddToPlaylistTrack(null);
+  }, []);
+  useOverlayBack(Boolean(addToPlaylistTrack), setAddTrackOpen);
+  const setConfirmOpen = useCallback((open) => {
+    if (!open) closeConfirm(false);
+  }, [closeConfirm]);
+  useOverlayBack(Boolean(confirmState), setConfirmOpen);
 
   // Validate stored token once at startup (splash is shown only while this runs).
   useEffect(() => {
@@ -255,7 +346,19 @@ export default function AppProvider({ children }) {
     }
     setIsAuthed(true);
     setBooting(false);
+    try {
+      window.history.replaceState({ lbPage: true, page: "home", options: {}, depth: 0 }, "", "/");
+    } catch {
+      // ignore
+    }
+    depthRef.current = 0;
+    routeRef.current = { page: "home", options: {} };
     setActivePage("home");
+    setSearchQuery("");
+    setActiveTabState("Trending");
+    setSelectedMood("calm");
+    setSelectedPlaylistId(null);
+    setSelectedArtist("");
   }, []);
 
   const updateProfile = useCallback(
@@ -317,9 +420,22 @@ export default function AppProvider({ children }) {
     }
     setCurrentUser(null);
     setIsAuthed(false);
+    try {
+      window.history.replaceState({ lbPage: true, page: "home", options: {}, depth: 0 }, "", "/");
+    } catch {
+      // ignore
+    }
+    depthRef.current = 0;
+    routeRef.current = { page: "home", options: {} };
     setActivePage("home");
+    setSearchQuery("");
+    setActiveTabState("Trending");
+    setSelectedMood("calm");
+    setSelectedPlaylistId(null);
+    setSelectedArtist("");
     setNowPlayingOpen(false);
     setProfileOpen(false);
+    setAddToPlaylistTrack(null);
     setPlaylists([]);
     setLikedSongs([]);
     setRecentlyPlayed([]);
@@ -387,19 +503,143 @@ export default function AppProvider({ children }) {
     };
   }, [isAuthed, logout]);
 
-  const navigate = useCallback((page, options = {}) => {
-    if (options.mood) setSelectedMood(options.mood);
-    if (options.tab) setActiveTab(options.tab);
-    if (typeof options.artist === "string") setSelectedArtist(options.artist);
-    else if (page !== "artist") setSelectedArtist("");
-    if (typeof options.query === "string") setSearchQuery(options.query);
-    else if (page !== "search") setSearchQuery("");
-    setSelectedPlaylistId(options.playlistId ?? null);
-    setProfileOpen(false);
-    setActivePage(page);
+  const saveScroll = useCallback(() => {
     const scroller = document.querySelector(".screen-scroll");
-    if (scroller) scroller.scrollTop = 0;
+    if (!scroller) return;
+    const key = window.location.pathname + window.location.search;
+    scrollPositionsRef.current.set(key, scroller.scrollTop);
   }, []);
+
+  const applyRoute = useCallback((page, options = {}) => {
+    const clean = cleanOptions(options);
+    routeRef.current = { page, options: clean };
+    setActivePage(page);
+    setSelectedMood(clean.mood || "calm");
+    setActiveTabState(clean.tab || "Trending");
+    setSelectedArtist(clean.artist || "");
+    setSearchQuery(clean.query || "");
+    setSelectedPlaylistId(clean.playlistId ?? null);
+    setProfileOpen(false);
+  }, []);
+
+  const navigate = useCallback((page, options = {}) => {
+    const targetPage = PAGE_ALIASES[page] || page;
+    const clean = cleanOptions(options);
+    const url = routeUrl(targetPage, clean);
+    const currentUrl = window.location.pathname + window.location.search;
+    if (url === currentUrl && targetPage === routeRef.current.page) {
+      applyRoute(targetPage, clean);
+      return;
+    }
+    saveScroll();
+    depthRef.current += 1;
+    try {
+      window.history.pushState(
+        { lbPage: true, page: targetPage, options: clean, depth: depthRef.current },
+        "",
+        url
+      );
+    } catch {
+      // History may be unavailable in some embedded browsers.
+    }
+    applyRoute(targetPage, clean);
+    requestAnimationFrame(() => {
+      const scroller = document.querySelector(".screen-scroll");
+      if (scroller) scroller.scrollTop = 0;
+    });
+  }, [saveScroll, applyRoute]);
+
+  const goBack = useCallback((fallbackPage = "home", options = {}) => {
+    if (depthRef.current > 0) {
+      window.history.back();
+      return;
+    }
+    navigate(fallbackPage, options);
+  }, [navigate]);
+
+  const setActiveTab = useCallback((tab) => {
+    setActiveTabState(tab);
+    if (routeRef.current.page !== "home") return;
+    const options = { ...routeRef.current.options };
+    if (tab && tab !== "Trending") options.tab = tab;
+    else delete options.tab;
+    const url = routeUrl("home", options);
+    const currentUrl = window.location.pathname + window.location.search;
+    if (url !== currentUrl) {
+      saveScroll();
+      depthRef.current += 1;
+      try {
+        window.history.pushState(
+          { lbPage: true, page: "home", options, depth: depthRef.current },
+          "",
+          url
+        );
+      } catch {
+        // ignore
+      }
+    }
+    routeRef.current = { page: "home", options };
+  }, [saveScroll]);
+
+
+  // Set up the initial history entry. Deep links get Home underneath them so
+  // the first Back goes Home instead of leaving the app.
+  useEffect(() => {
+    const route = parseLocation();
+    const currentUrl = window.location.pathname + window.location.search;
+    try {
+      if (route.page !== "home") {
+        window.history.replaceState({ lbPage: true, page: "home", options: {}, depth: 0 }, "", "/");
+        window.history.pushState(
+          { lbPage: true, page: route.page, options: route.options, depth: 1 },
+          "",
+          currentUrl
+        );
+        depthRef.current = 1;
+      } else {
+        const url = routeUrl("home", route.options);
+        window.history.replaceState(
+          { lbPage: true, page: "home", options: route.options, depth: 0 },
+          "",
+          url
+        );
+        depthRef.current = 0;
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPop = (event) => {
+      const state = event.state || {};
+      // Overlay layers are closed by their own hooks; keep the page as is.
+      // If Back lands on an overlay that was already closed by the UI, skip it.
+      if (state.lbOverlay) {
+        if (state.layerId && isClosedOverlayLayer(state.layerId)) {
+          forgetClosedOverlayLayer(state.layerId);
+          window.history.back();
+        }
+        return;
+      }
+      if (!state.lbPage) return;
+      saveScroll();
+      const page = PAGE_ALIASES[state.page] || state.page || "home";
+      const options = cleanOptions(state.options || {});
+      depthRef.current = Number.isFinite(state.depth) ? state.depth : 0;
+      applyRoute(page, options);
+      const key = window.location.pathname + window.location.search;
+      const saved = scrollPositionsRef.current.get(key);
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const scroller = document.querySelector(".screen-scroll");
+          if (scroller) scroller.scrollTop = saved ?? 0;
+        });
+      });
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [saveScroll, applyRoute]);
 
   const recordRecentlyPlayed = useCallback((song) => {
     const normalized = normalizeSong(song);
@@ -642,6 +882,7 @@ export default function AppProvider({ children }) {
       addToPlaylistTrack,
       setAddToPlaylistTrack,
       navigate,
+      goBack,
       playlists,
       loadPlaylists,
       createPlaylist,
@@ -683,6 +924,7 @@ export default function AppProvider({ children }) {
       profileOpen,
       addToPlaylistTrack,
       navigate,
+      goBack,
       playlists,
       loadPlaylists,
       createPlaylist,

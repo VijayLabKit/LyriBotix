@@ -44,13 +44,21 @@ router = APIRouter()
 
 async def _enrich_dna_for_ui(user_id: str, dna: dict) -> dict:
     """Add frontend-friendly chart/stats fields to a Music DNA response.
-    Only adds them when the user actually has interaction data, so a new
-    user still gets the honest empty state instead of a wall of zeros."""
+
+    Top artists, top genres, the persona/archetype and the charts all come
+    from the SAME counters, so the hero card never disagrees with the lists.
+    """
     if not isinstance(dna, dict) or not dna.get("total_interactions"):
         return dna
 
     from app import database
+    from app.services.metadata_service import backfill_user_metadata
     from ml.taste_engine import split_artists, normalize_genre_language
+
+    try:
+        await backfill_user_metadata(user_id)
+    except Exception:
+        pass
 
     pos_types = {
         "song_liked", "song_played", "song_completed", "song_listened",
@@ -59,26 +67,12 @@ async def _enrich_dna_for_ui(user_id: str, dna: dict) -> dict:
 
     db = database.db
     out = dict(dna)
-    dominant = dna.get("dominant_trait") or "Discovering"
-    top_genres = dna.get("top_genres") or []
-    top_artists = dna.get("top_artists") or []
-
-    summary_bits = [f"You are a {dominant} listener."]
-    if top_genres:
-        summary_bits.append(f"Your top genres include {', '.join(top_genres[:3])}.")
-    if top_artists:
-        summary_bits.append(f"You listen most to {', '.join(top_artists[:3])}.")
-    out["archetype"] = dominant
-    out["summary"] = " ".join(summary_bits)
-    out["traits"] = [
-        {"name": d.get("label") or d.get("key"), "value": d.get("score", 0)}
-        for d in dna.get("dna_display", [])
-        if d.get("label")
-    ]
-
-    genres_chart = [{"name": g, "count": 1} for g in top_genres]
-    artists_chart = [{"name": a, "count": 1} for a in top_artists]
-    moods_chart = []
+    top_genres = list(dna.get("top_genres") or [])
+    top_artists = list(dna.get("top_artists") or [])
+    genre_counter = Counter()
+    artist_counter = Counter()
+    language_counter = Counter()
+    mood_counter = Counter()
     stats = {
         "total_songs_played": 0,
         "total_listening_minutes": 0.0,
@@ -100,12 +94,8 @@ async def _enrich_dna_for_ui(user_id: str, dna: dict) -> dict:
                 {"user_id": user_id}
             ).sort("created_at", -1).to_list(length=500)
             liked_count = await db.user_liked_songs.count_documents({"user_id": user_id})
-
             all_acts = extended + interactions
 
-            genre_counter = Counter()
-            artist_counter = Counter()
-            language_counter = Counter()
             for a in all_acts:
                 if a.get("event_type") not in pos_types:
                     continue
@@ -114,27 +104,22 @@ async def _enrich_dna_for_ui(user_id: str, dna: dict) -> dict:
                     a.get("language") or (a.get("extra") or {}).get("language"),
                 )
                 if g:
-                    genre_counter[g] += 1
+                    genre_counter[g.title()] += 1
                 if l:
-                    language_counter[l] += 1
+                    language_counter[l.title()] += 1
                 for artist in split_artists(a.get("artist")):
                     artist_counter[artist.title()] += 1
-            mood_counter = Counter(
-                (m.get("mood") or "").lower() for m in mood_docs if m.get("mood")
-            )
+                mood = a.get("mood") or a.get("mood_tag")
+                if mood:
+                    mood_counter[str(mood).lower()] += 1
+            for m in mood_docs:
+                if m.get("mood"):
+                    mood_counter[str(m.get("mood")).lower()] += 1
 
             if genre_counter:
-                genres_chart = [
-                    {"name": k, "count": v} for k, v in genre_counter.most_common(8)
-                ]
+                top_genres = [k for k, _ in genre_counter.most_common(5)]
             if artist_counter:
-                artists_chart = [
-                    {"name": k, "count": v} for k, v in artist_counter.most_common(6)
-                ]
-            if mood_counter:
-                moods_chart = [
-                    {"name": k, "count": v} for k, v in mood_counter.most_common(8)
-                ]
+                top_artists = [k for k, _ in artist_counter.most_common(5)]
 
             plays = [
                 e for e in extended
@@ -144,27 +129,17 @@ async def _enrich_dna_for_ui(user_id: str, dna: dict) -> dict:
             basic_plays = [
                 i for i in interactions if i.get("event_type") == "song_played"
             ]
-
-            from ml.taste_engine import split_artists, normalize_genre_language
-
-            pos_types = {
-                "song_liked", "song_played", "song_completed", "song_listened",
-                "song_replayed", "song_added_to_playlist", "search_then_play",
-            }
             listen_seconds = 0.0
             for e in extended:
                 if e.get("listen_time_seconds"):
-                    listen_seconds += float(e["listen_time_seconds"])
+                    listen_seconds += float(e["listen_time_seconds"] or 0)
                 elif e.get("event_type") == "song_played":
                     listen_seconds += float((e.get("extra") or {}).get("duration_seconds") or 0)
 
             stats = {
                 "total_songs_played": len(plays) + len(basic_plays),
                 "total_listening_minutes": round(listen_seconds / 60, 1),
-                "unique_artists": len({
-                    artist for a in all_acts if a.get("event_type") in pos_types
-                    for artist in split_artists(a.get("artist"))
-                }),
+                "unique_artists": len(artist_counter),
                 "unique_genres": len(genre_counter),
                 "unique_languages": len(language_counter),
                 "favorite_language": language_counter.most_common(1)[0][0] if language_counter else None,
@@ -173,15 +148,46 @@ async def _enrich_dna_for_ui(user_id: str, dna: dict) -> dict:
             }
         except Exception:
             logger.warning("DNA enrichment failed for user %s", user_id, exc_info=True)
-            language_counter = Counter()
+
+    # Persona from the same top-artist / top-genre source.
+    persona = str(dna.get("persona") or "").strip()
+    if not persona or persona in {"Engagement Level", "Discovering"}:
+        if top_artists:
+            persona = f"{top_artists[0]} Fan"
+        elif top_genres:
+            persona = f"{top_genres[0]} Fan"
+        else:
+            persona = "Music Explorer"
+
+    summary_bits = [f"You are a {persona} listener."]
+    if top_genres:
+        summary_bits.append(f"Your top genres include {', '.join(top_genres[:3])}.")
+    if top_artists:
+        summary_bits.append(f"You listen most to {', '.join(top_artists[:3])}.")
+    out["archetype"] = persona
+    out["persona"] = persona
+    out["top_artists"] = top_artists
+    out["top_genres"] = top_genres
+    out["summary"] = " ".join(summary_bits)
+    out["traits"] = [
+        {
+            "name": "Engagement Energy" if d.get("label") == "Engagement Level" else (d.get("label") or d.get("key")),
+            "key": d.get("key"),
+            "value": d.get("score", 0),
+            "has_data": d.get("has_data", True),
+            "sample_size": d.get("sample_size", 0),
+        }
+        for d in dna.get("dna_display", [])
+        if d.get("label") or d.get("key")
+    ]
 
     out["stats"] = stats
-    out["genre_distribution"] = genres_chart
-    out["artist_distribution"] = artists_chart
-    out["mood_distribution"] = moods_chart
+    out["genre_distribution"] = [{"name": k, "count": v} for k, v in genre_counter.most_common(8)] if genre_counter else [{"name": g, "count": 1} for g in top_genres]
+    out["artist_distribution"] = [{"name": k, "count": v} for k, v in artist_counter.most_common(6)] if artist_counter else [{"name": a, "count": 1} for a in top_artists]
+    out["mood_distribution"] = [{"name": k, "count": v} for k, v in mood_counter.most_common(8)]
     out["language_distribution"] = [
         {"name": k, "count": v} for k, v in language_counter.most_common(6)
-    ] if db is not None else []
+    ]
     return out
 
 
@@ -200,6 +206,10 @@ async def get_music_dna(
         dna = await build_music_dna(user_id)
     else:
         dna = await _get_dna(user_id)
+        # Rebuild older cached DNA once so persona and playlist-based
+        # Curator data are present.
+        if not dna.get("persona"):
+            dna = await build_music_dna(user_id)
 
     dna.pop("_id", None)
     return await _enrich_dna_for_ui(user_id, dna)

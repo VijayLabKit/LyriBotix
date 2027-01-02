@@ -118,6 +118,10 @@ class AdminUsersResponse(BaseModel):
     users: List[AdminUserOut] = []
 
 
+class MusicSourceToggleRequest(BaseModel):
+    enabled: bool
+
+
 class AdminUserUpdateRequest(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=80)
     email: Optional[EmailStr] = None
@@ -243,6 +247,14 @@ class SongOut(BaseModel):
     mood_tag: Optional[str] = None
     tags: List[str] = []
     source: Optional[str] = "saavn"
+    license: Optional[str] = None
+    attribution: Optional[str] = None
+    stream_type: Optional[str] = "audio"
+    embed_url: Optional[str] = None
+    video_id: Optional[str] = None
+    embeddable: Optional[bool] = None
+    category: Optional[str] = None
+    is_preview: Optional[bool] = False
     score: Optional[float] = 0.0
     recommendation_reason: Optional[str] = None
     score_components: Optional[Dict[str, float]] = None

@@ -10,7 +10,7 @@ import { EmptyState } from "../components/StateViews";
 import RelatedTracks from "../components/RelatedTracks";
 
 export default function PlaylistScreen({ playlistId }) {
-  const { playlists, navigate, deletePlaylist, confirm, toast } = useApp();
+  const { playlists, goBack, deletePlaylist, confirm, toast } = useApp();
   const { playTrack } = usePlayer();
   const [editing, setEditing] = useState(false);
 
@@ -40,7 +40,7 @@ export default function PlaylistScreen({ playlistId }) {
     if (!ok) return;
     try {
       await deletePlaylist(playlistId);
-      navigate("playlists");
+      goBack("playlists");
     } catch (err) {
       toast(err.message || "Could not delete playlist", "error");
     }
@@ -49,7 +49,7 @@ export default function PlaylistScreen({ playlistId }) {
   return (
     <div>
       <div className="screen-top">
-        <button className="btn-icon" aria-label="Back to Playlists" onClick={() => navigate("playlists")}>
+        <button className="btn-icon" aria-label="Back to Playlists" onClick={() => goBack("playlists")}>
           <ArrowLeft size={20} />
         </button>
         <h1 className="screen-heading">

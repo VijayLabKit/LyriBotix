@@ -9,7 +9,26 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 from app import database
+from app.services.metadata_service import backfill_user_metadata
 from ml.taste_engine import split_artists, normalize_genre_language
+
+IST = timezone(timedelta(hours=5, minutes=30))
+PLAY_EVENTS = {
+    "song_played", "song_listened", "song_completed", "song_replayed", "search_then_play",
+}
+
+
+def _ist_date(ts):
+    if isinstance(ts, str):
+        try:
+            ts = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if not isinstance(ts, datetime):
+        return None
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=timezone.utc)
+    return ts.astimezone(IST).date()
 
 POSITIVE_EVENTS = {
     "song_liked", "song_played", "song_completed", "song_listened",
@@ -69,7 +88,7 @@ def _collect_activity_dates(docs: list, field: str = "timestamp") -> set:
         if isinstance(ts, datetime):
             if ts.tzinfo is None:
                 ts = ts.replace(tzinfo=timezone.utc)
-            dates.add(ts.astimezone(timezone.utc).date())
+            dates.add(ts.astimezone(IST).date())
     return dates
 
 
@@ -77,6 +96,10 @@ async def get_dashboard_stats(user_id: str):
     db = _get_db()
     if db is None:
         return {}
+    try:
+        await backfill_user_metadata(user_id)
+    except Exception:
+        pass
 
     total_chats = await db.chat_history.count_documents({"user_id": user_id, "role": "user"})
     playlists_count = await db.playlists.count_documents({"user_id": user_id})
@@ -143,31 +166,43 @@ async def get_dashboard_stats(user_id: str):
 
 
 async def get_mood_history(user_id: str, days: int = 30):
+    """Daily listening activity and moods, grouped by IST date."""
     db = _get_db()
     if db is None:
         return []
+    try:
+        await backfill_user_metadata(user_id)
+    except Exception:
+        pass
 
     start = datetime.now(timezone.utc) - timedelta(days=days)
 
-    # Fixed: was using db.mood_logs but chat.py writes to db.mood_history
     logs = await db.mood_history.find({
         "user_id": user_id,
         "created_at": {"$gte": start},
-    }).to_list(length=500)
+    }).to_list(length=1000)
+    plays = await db.user_interactions_extended.find({
+        "user_id": user_id,
+        "event_type": {"$in": list(PLAY_EVENTS)},
+        "timestamp": {"$gte": start},
+    }).to_list(length=5000)
 
     counter = Counter()
     for log in logs:
-        timestamp = log.get("created_at")
-        if not timestamp:
+        day = _ist_date(log.get("created_at"))
+        if not day:
             continue
-        if isinstance(timestamp, str):
-            try:
-                timestamp = datetime.fromisoformat(timestamp)
-            except ValueError:
-                continue
-        date_key = timestamp.date().isoformat()
-        mood = log.get("mood", "calm")
-        counter[(date_key, mood)] += 1
+        mood = (log.get("mood") or "calm").lower()
+        counter[(day.isoformat(), mood)] += 1
+    for event in plays:
+        day = _ist_date(event.get("timestamp"))
+        if not day:
+            continue
+        # Every play counts toward Listening Activity even without a mood.
+        if event.get("event_type") == "song_listened":
+            continue
+        mood = (event.get("mood") or "listening").lower()
+        counter[(day.isoformat(), mood)] += 1
 
     return [
         {"date": date, "mood": mood, "count": count}
@@ -179,6 +214,10 @@ async def get_user_insights(user_id: str):
     db = _get_db()
     if db is None:
         return {}
+    try:
+        await backfill_user_metadata(user_id)
+    except Exception:
+        pass
 
     interactions = await db.user_interactions.find({"user_id": user_id}).to_list(length=1000)
     extended = await db.user_interactions_extended.find({"user_id": user_id}).to_list(length=1000)
@@ -207,21 +246,21 @@ async def get_user_insights(user_id: str):
     # Only draw conclusions from enough real listening events. One or two
     # plays are not a taste signal.
     total_positive_events = len(pos)
-    has_enough_data = total_positive_events >= 5
+    has_enough_data = total_positive_events >= 3
     top_mood_pair = mood_counter.most_common(1)[0] if mood_counter else None
     top_genre_pair = genre_counter.most_common(1)[0] if genre_counter else None
     top_artist_pair = artist_counter.most_common(1)[0] if artist_counter else None
 
-    most_common_mood = top_mood_pair[0] if (top_mood_pair and top_mood_pair[1] >= 3) else None
-    favorite_genre = top_genre_pair[0] if (top_genre_pair and top_genre_pair[1] >= 3) else None
-    favorite_artist = top_artist_pair[0] if (top_artist_pair and top_artist_pair[1] >= 3) else None
+    most_common_mood = top_mood_pair[0] if (top_mood_pair and top_mood_pair[1] >= 2) else None
+    favorite_genre = top_genre_pair[0] if (top_genre_pair and top_genre_pair[1] >= 2) else None
+    favorite_artist = top_artist_pair[0] if (top_artist_pair and top_artist_pair[1] >= 2) else None
 
     if has_enough_data and most_common_mood and favorite_genre:
         insight = (
             f"You mostly prefer {most_common_mood} moods with {favorite_genre} music. "
             f"LyriBotix will prioritize similar recommendations."
         )
-        music_dna = f"{most_common_mood.title()} Listener"
+        music_dna = f"{favorite_artist.title()} Fan" if favorite_artist else f"{favorite_genre} Fan"
     elif has_enough_data and favorite_genre:
         insight = (
             f"{favorite_genre} is your most played genre so far. "
@@ -231,6 +270,15 @@ async def get_user_insights(user_id: str):
     elif has_enough_data and most_common_mood:
         insight = f"Your most common listening mood is {most_common_mood}. Keep listening to refine your profile."
         music_dna = f"{most_common_mood.title()} Explorer"
+    elif has_enough_data and favorite_artist:
+        insight = (
+            f"{favorite_artist.title()} is your most played artist so far. "
+            f"LyriBotix will use this in your recommendations."
+        )
+        music_dna = f"{favorite_artist.title()} Fan"
+    elif has_enough_data:
+        insight = "Your listening profile is growing. Keep playing and liking songs to refine it."
+        music_dna = "Music Explorer"
     else:
         insight = (
             "Not enough listening data yet. Play a few more songs so LyriBotix can learn your taste."

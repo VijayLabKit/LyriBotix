@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { useApp } from "../hooks/useApp";
 import ImagePicker from "./ImagePicker";
+import useOverlayBack from "../hooks/useOverlayBack";
 
 export default function EditPlaylistDialog({ playlist, onClose }) {
   const { updatePlaylist, toast } = useApp();
@@ -14,6 +15,8 @@ export default function EditPlaylistDialog({ playlist, onClose }) {
   const [saving, setSaving] = useState(false);
 
   const playlistId = playlist?.id ?? playlist?._id;
+  // Close this dialog on phone Back.
+  useOverlayBack(true, (open) => { if (!open) onClose?.(); });
 
   useEffect(() => {
     const onKeyDown = (e) => {
