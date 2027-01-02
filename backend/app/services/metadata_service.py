@@ -20,14 +20,19 @@ import httpx
 
 from app import database
 from app.config import get_settings
+from app.services.song_tags import (
+    MOODS,
+    ensure_song_tags,
+    infer_language,
+    infer_mood,
+    infer_tempo,
+    normalize_mood,
+)
 
 logger = logging.getLogger("lyribotix.metadata")
 settings = get_settings()
 
-VALID_MOODS = {
-    "happy", "sad", "calm", "energetic", "romantic",
-    "angry", "stressed", "focused", "relaxed", "motivated",
-}
+VALID_MOODS = set(MOODS)
 _LAST_RUN: Dict[str, float] = {}
 _COOLDOWN_SECONDS = 300
 
@@ -39,28 +44,13 @@ def _key(title: Any, artist: Any) -> str:
 
 
 def _genre_to_mood(genre: Any, title: str = "") -> Optional[str]:
-    text = f"{genre or ''} {title or ''}".lower()
-    if not text.strip():
+    text = f"{genre or ''} {title or ''}".strip()
+    if not text:
         return None
-    if any(w in text for w in ("sad", "heartbreak", "breakup", "dard", "emotional", "blues", "tragic")):
-        return "sad"
-    if any(w in text for w in ("romantic", "love", "ghazal", "romance", "ishq", "pyar")):
+    mood = infer_mood(text)
+    if text.lower() in {"bollywood", "filmi", "indian", "soundtrack", "showtune", "world"}:
         return "romantic"
-    if any(w in text for w in ("devotional", "bhajan", "sufi", "spiritual", "meditation", "ambient", "acoustic", "classical", "new age", "lullaby")):
-        return "calm"
-    if any(w in text for w in ("dance", "electronic", "edm", "hip-hop", "hip hop", "rap", "party", "punjabi", "bhangra", "rock", "metal")):
-        return "energetic"
-    if any(w in text for w in ("instrumental", "lofi", "lo-fi", "study", "focus")):
-        return "focused"
-    if any(w in text for w in ("motivational", "anthem", "workout")):
-        return "motivated"
-    if any(w in text for w in ("metal", "punk", "hardcore")):
-        return "angry"
-    # Broad film/catalogue genres get a sensible default when no title
-    # keyword points to another mood.
-    if any(w in text for w in ("bollywood", "filmi", "indian", "soundtrack", "showtune", "world")):
-        return "romantic"
-    return None
+    return mood if mood in VALID_MOODS else None
 
 
 async def _itunes_genre(title: str, artist: str) -> Optional[str]:
@@ -176,7 +166,9 @@ async def backfill_user_metadata(user_id: str, force: bool = False) -> int:
         artist = str(doc.get("artist") or "").strip()
         genre = doc.get("genre")
         mood = doc.get("mood") or doc.get("mood_tag")
-        if not title or (genre and mood):
+        language = doc.get("language") or (doc.get("extra") or {}).get("language")
+        tempo = doc.get("tempo")
+        if not title or (genre and mood and tempo and language):
             continue
         key = _key(title, artist)
         entry = missing.get(key)
@@ -186,6 +178,8 @@ async def backfill_user_metadata(user_id: str, force: bool = False) -> int:
                 "artist": artist,
                 "genre": genre or None,
                 "mood": mood or None,
+                "tempo": tempo or None,
+                "language": language or None,
                 "song_ids": set(),
                 "keys": set(),
             }
@@ -229,10 +223,21 @@ async def backfill_user_metadata(user_id: str, force: bool = False) -> int:
             cached[key] = doc
 
     # 3. Mood: fallback from genre first, then Gemini for still-unknown songs.
+    # Also fill tempo and language for every song.
     for key, entry in items:
         doc = cached.get(key) or {}
         if not doc.get("mood"):
             doc["mood"] = _genre_to_mood(doc.get("genre") or entry.get("genre"), entry.get("title"))
+        if not doc.get("mood"):
+            doc["mood"] = normalize_mood(entry.get("mood")) or infer_mood(
+                f"{entry.get('title') or ''} {entry.get('artist') or ''} {entry.get('genre') or doc.get('genre') or ''}"
+            )
+        doc["mood"] = normalize_mood(doc.get("mood")) or "calm"
+        doc["tempo"] = infer_tempo(doc.get("mood"), doc.get("genre") or entry.get("genre"), doc.get("tempo") or entry.get("tempo"))
+        doc["language"] = infer_language(
+            {"language": doc.get("language") or entry.get("language"), "title": entry.get("title"), "genre": doc.get("genre") or entry.get("genre")},
+            default="Hindi",
+        )
         cached[key] = doc
 
     need_mood = [
@@ -255,7 +260,17 @@ async def backfill_user_metadata(user_id: str, force: bool = False) -> int:
     for key, entry in items:
         doc = cached.get(key) or {}
         genre = doc.get("genre") or entry.get("genre")
-        mood = doc.get("mood") or entry.get("mood")
+        song_tags = ensure_song_tags({
+            "title": entry["title"],
+            "artist": entry["artist"],
+            "genre": genre,
+            "mood_tag": doc.get("mood") or entry.get("mood"),
+            "tempo": doc.get("tempo") or entry.get("tempo"),
+            "language": doc.get("language") or entry.get("language"),
+        }, default_language="Hindi")
+        mood = song_tags.get("mood_tag")
+        tempo = song_tags.get("tempo")
+        language = song_tags.get("language")
         if not genre and not mood:
             continue
         try:
@@ -267,6 +282,8 @@ async def backfill_user_metadata(user_id: str, force: bool = False) -> int:
                         "artist": entry["artist"],
                         "genre": genre,
                         "mood": mood,
+                        "tempo": tempo,
+                        "language": language,
                         "source": "itunes+gemini" if settings.GEMINI_API_KEY else "itunes",
                         "fetched_at": datetime.now(timezone.utc),
                     }
@@ -280,6 +297,10 @@ async def backfill_user_metadata(user_id: str, force: bool = False) -> int:
             update["genre"] = genre
         if mood:
             update["mood"] = mood
+        if tempo:
+            update["tempo"] = tempo
+        if language:
+            update["language"] = language
         if not update:
             continue
         query_or = []
@@ -306,3 +327,117 @@ async def backfill_user_metadata(user_id: str, force: bool = False) -> int:
         except Exception:
             pass
     return processed
+
+
+def _metadata_out(doc: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "id": str(doc.get("_id") or ""),
+        "title": doc.get("title") or "",
+        "artist": doc.get("artist") or "",
+        "genre": doc.get("genre"),
+        "mood": doc.get("mood"),
+        "tempo": doc.get("tempo"),
+        "language": doc.get("language"),
+        "source": doc.get("source"),
+        "updated_at": doc.get("updated_at") or doc.get("fetched_at"),
+    }
+
+
+async def list_song_metadata(query: str = "", limit: int = 50) -> List[Dict[str, Any]]:
+    db = database.db
+    if db is None:
+        return []
+    match: Dict[str, Any] = {}
+    text = str(query or "").strip()
+    if text:
+        pattern = re.escape(text)
+        match = {
+            "$or": [
+                {"title": {"$regex": pattern, "$options": "i"}},
+                {"artist": {"$regex": pattern, "$options": "i"}},
+            ]
+        }
+    try:
+        docs = (
+            await db.song_metadata.find(match)
+            .sort("updated_at", -1)
+            .to_list(length=max(1, min(int(limit or 50), 200)))
+        )
+    except Exception:
+        return []
+    return [_metadata_out(doc) for doc in docs]
+
+
+async def save_song_metadata(
+    title: str,
+    artist: str = "",
+    *,
+    mood: Any = None,
+    tempo: Any = None,
+    language: Any = None,
+    genre: Any = None,
+) -> Dict[str, Any]:
+    """Admin correction for one song. Updates the cache and every stored event."""
+    db = database.db
+    title = str(title or "").strip()
+    artist = str(artist or "").strip()
+    key = _key(title, artist)
+    now = datetime.now(timezone.utc)
+    existing: Dict[str, Any] = {}
+    if db is not None:
+        try:
+            existing = await db.song_metadata.find_one({"_id": key}) or {}
+        except Exception:
+            existing = {}
+    tags = ensure_song_tags(
+        {
+            "title": title,
+            "artist": artist,
+            "genre": genre if genre is not None else existing.get("genre"),
+            "mood_tag": normalize_mood(mood) or existing.get("mood"),
+            "tempo": tempo if tempo is not None else existing.get("tempo"),
+            "language": language if language is not None else existing.get("language"),
+        },
+        default_language="Hindi",
+    )
+    doc = {
+        "_id": key,
+        "title": title,
+        "artist": artist,
+        "genre": tags.get("genre") if genre is not None else existing.get("genre"),
+        "mood": tags["mood_tag"],
+        "tempo": tags["tempo"],
+        "language": tags["language"],
+        "source": "admin",
+        "fetched_at": existing.get("fetched_at") or now,
+        "updated_at": now,
+    }
+    if db is None:
+        return _metadata_out(doc)
+    try:
+        await db.song_metadata.update_one(
+            {"_id": key},
+            {"$set": doc},
+            upsert=True,
+        )
+    except Exception:
+        logger.warning("Could not save song metadata correction", exc_info=True)
+    update = {
+        "mood": doc["mood"],
+        "tempo": doc["tempo"],
+        "language": doc["language"],
+    }
+    if doc.get("genre"):
+        update["genre"] = doc["genre"]
+    match = {
+        "$or": [
+            {"song_title": title, "artist": artist},
+            {"song_title": title},
+        ]
+    }
+    try:
+        await db.user_interactions_extended.update_many(match, {"$set": update})
+        await db.user_interactions.update_many(match, {"$set": update})
+    except Exception:
+        pass
+    return _metadata_out(doc)

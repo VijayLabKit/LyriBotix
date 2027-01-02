@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 from app.config import get_settings
 from app.database import connect_db, close_db
 from app.routes import auth, chat, music, interactions, profile, playlists, dashboard, library, admin
-from app.routes import ml, notifications
+from app.routes import ml, notifications, search_history
 from app.services import ai_service, saavn_service
 
 # ── Logging ──────────────────────────────────────────────────────────────────
@@ -233,6 +233,7 @@ app.include_router(music.router,        prefix="/music",        tags=["Music"])
 app.include_router(interactions.router, prefix="/interactions", tags=["Interactions"])
 app.include_router(profile.router,      prefix="/profile",      tags=["Profile"])
 app.include_router(playlists.router,    prefix="/playlists",    tags=["Playlists"])
+app.include_router(search_history.router, prefix="/search",     tags=["Search"])
 app.include_router(dashboard.router,    prefix="/dashboard",    tags=["Dashboard"])
 app.include_router(library.router,      prefix="/library",      tags=["Library"])
 app.include_router(ml.router,           prefix="/ml",           tags=["ML"])

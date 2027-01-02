@@ -10,6 +10,7 @@ class SignupRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=80)
     email: EmailStr
     password: str = Field(..., min_length=6, max_length=128)
+    preferred_languages: List[str] = Field(default_factory=list, max_length=20)
     privacy_consent: Optional[bool] = None
     activity_consent: Optional[bool] = None
 
@@ -31,6 +32,7 @@ class UserPublic(BaseModel):
     privacy_consent: bool = False
     activity_consent: bool = True
     promo_opt_out: bool = False
+    preferred_languages: List[str] = []
     created_at: datetime
 
 
@@ -39,6 +41,7 @@ class UpdateProfileRequest(BaseModel):
     email: Optional[EmailStr] = None
     phone: Optional[str] = Field(None, max_length=32)
     avatar_url: Optional[str] = Field(None, max_length=2_000_000)
+    preferred_languages: Optional[List[str]] = Field(None, max_length=20)
 
 
 class TokenResponse(BaseModel):
@@ -120,6 +123,25 @@ class AdminUsersResponse(BaseModel):
 
 class MusicSourceToggleRequest(BaseModel):
     enabled: bool
+
+
+class SearchRuleRequest(BaseModel):
+    kind: Literal["pin", "block_track", "block_label"]
+    query: Optional[str] = Field(None, max_length=120)
+    song_id: Optional[str] = Field(None, max_length=200)
+    title: Optional[str] = Field(None, max_length=200)
+    artist: Optional[str] = Field(None, max_length=200)
+    label: Optional[str] = Field(None, max_length=200)
+    note: Optional[str] = Field(None, max_length=300)
+
+
+class SongMetadataUpdateRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    artist: str = Field("", max_length=200)
+    mood: Optional[str] = Field(None, max_length=40)
+    tempo: Optional[int] = Field(None, ge=40, le=220)
+    language: Optional[str] = Field(None, max_length=60)
+    genre: Optional[str] = Field(None, max_length=80)
 
 
 class AdminUserUpdateRequest(BaseModel):
@@ -245,15 +267,18 @@ class SongOut(BaseModel):
     genre: Optional[str] = None
     language: Optional[str] = None
     mood_tag: Optional[str] = None
+    tempo: Optional[int] = None
     tags: List[str] = []
     source: Optional[str] = "saavn"
     license: Optional[str] = None
     attribution: Optional[str] = None
     stream_type: Optional[str] = "audio"
-    embed_url: Optional[str] = None
-    video_id: Optional[str] = None
-    embeddable: Optional[bool] = None
     category: Optional[str] = None
+    label: Optional[str] = None
+    is_official: Optional[bool] = None
+    is_variant: Optional[bool] = None
+    variant_kind: Optional[str] = None
+    user_plays: Optional[int] = 0
     is_preview: Optional[bool] = False
     score: Optional[float] = 0.0
     recommendation_reason: Optional[str] = None

@@ -1,5 +1,6 @@
 import {
   Heart,
+  Loader2,
   Maximize2,
   Pause,
   Play,
@@ -22,6 +23,7 @@ export default function DesktopPlayerBar() {
   const {
     currentSong,
     isPlaying,
+    isLoading,
     currentTime,
     duration,
     shuffle,
@@ -46,9 +48,6 @@ export default function DesktopPlayerBar() {
         <div className="desktop-player-meta">
           <div className="row-title truncate">{currentSong.title}</div>
           <div className="sub-title truncate">{currentSong.artist}</div>
-          {(currentSong.source === "youtube" || currentSong.stream_type === "embed") && (
-            <div className="yt-mini-hint">Keep this screen open to play</div>
-          )}
         </div>
         <button className="btn-icon" aria-label={liked ? "Unlike" : "Like"} onClick={() => toggleLike(currentSong)}>
           <Heart size={18} color={liked ? "var(--accent)" : "var(--text-secondary)"} fill={liked ? "var(--accent)" : "none"} />
@@ -75,8 +74,14 @@ export default function DesktopPlayerBar() {
           <button className="transport-btn" aria-label="Previous" onClick={previous}>
             <SkipBack size={20} fill="currentColor" />
           </button>
-          <button className="transport-play" aria-label={isPlaying ? "Pause" : "Play"} onClick={togglePlay}>
-            {isPlaying ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" className="play-nudge-sm" />}
+          <button className="transport-play" aria-label={isLoading ? "Loading" : isPlaying ? "Pause" : "Play"} onClick={togglePlay}>
+            {isLoading ? (
+              <Loader2 size={22} className="spin" aria-hidden="true" />
+            ) : isPlaying ? (
+              <Pause size={22} fill="currentColor" />
+            ) : (
+              <Play size={22} fill="currentColor" className="play-nudge-sm" />
+            )}
           </button>
           <button className="transport-btn" aria-label="Next" onClick={next}>
             <SkipForward size={20} fill="currentColor" />

@@ -14,6 +14,7 @@ COLLECTIONS_BY_USER = [
     "user_liked_songs",
     "user_sessions",
     "search_history",
+    "recent_searches",
     "user_taste_profile",
     "taste_profiles_v2",
     "taste_snapshots",

@@ -16,12 +16,20 @@ from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 
+from app import database
+from app.database import get_db
 from app.dependencies import get_current_user
 from app.schemas.schemas import SongOut
+from app.services.language_service import (
+    filter_and_mix_songs,
+    filter_search_results,
+    get_language_context,
+    normalize_language,
+    search_allowed_languages,
+)
 from app.services.music_service import (
     get_recommendations_by_mood,
     get_track_by_id,
-    get_popular_tracks,
     search_tracks,
     search_tracks_grouped,
     get_mood_mix_playlists,
@@ -29,6 +37,7 @@ from app.services.music_service import (
     get_stream_info,
     list_sources,
 )
+from app.services.providers import _album_cards, _artist_cards
 from ml.recommendation_engine import run_recommendation_pipeline
 from ml.ranking_engine import rank_songs_advanced
 from ml.search_tracker import record_search
@@ -87,12 +96,16 @@ async def search(
     query: str = Query(..., min_length=1, max_length=100),
     limit: int = Query(10, ge=1, le=200),
     background_tasks: BackgroundTasks = BackgroundTasks(),
+    db=Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    """Search for tracks across pages, including artist top songs."""
+    """Search across pages and keep the user's preferred languages by default."""
     user_id = str(current_user["_id"])
     taste = await _search_taste(user_id)
-    results = await search_tracks(query, limit=limit, deep=True, taste=taste)
+    fetch_limit = min(max(limit * 4, 40), 200)
+    results = await search_tracks(query, limit=fetch_limit, deep=True, taste=taste)
+    allowed = await search_allowed_languages(db, current_user)
+    results = filter_search_results(results, query, allowed)[:limit]
 
     # Record search for preference learning (non-blocking)
     background_tasks.add_task(record_search, user_id, query, len(results))
@@ -105,13 +118,23 @@ async def search_grouped(
     query: str = Query(..., min_length=1, max_length=100),
     limit: int = Query(50, ge=1, le=200),
     background_tasks: BackgroundTasks = BackgroundTasks(),
+    db=Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    """Search and group results as Top result, Songs, Artists and Albums."""
+    """Search and group results. Songs come first, then Artists and Albums."""
     user_id = str(current_user["_id"])
     taste = await _search_taste(user_id)
-    result = await search_tracks_grouped(query, limit=limit, taste=taste)
-    background_tasks.add_task(record_search, user_id, query, int(result.get("total", 0)))
+    fetch_limit = min(max(limit * 3, 60), 200)
+    result = await search_tracks_grouped(query, limit=fetch_limit, taste=taste)
+    allowed = await search_allowed_languages(db, current_user)
+    songs = filter_search_results(result.get("songs") or [], query, allowed)[:limit]
+    result["songs"] = songs
+    result["top_result"] = songs[0] if songs else None
+    result["artists"] = _artist_cards(query, songs)
+    result["albums"] = _album_cards(songs)
+    result["total"] = len(songs)
+    result["message"] = None if songs else f'No close match for "{query}" in your languages.'
+    background_tasks.add_task(record_search, user_id, query, len(songs))
     return result
 
 
@@ -155,12 +178,78 @@ async def track_lyrics(track_id: str, _=Depends(get_current_user)):
     return {"track_id": track_id, "lyrics": lyrics or ""}
 
 
+async def _user_language_context(current_user):
+    db = database.db
+    context = await get_language_context(db, current_user)
+    return context
+
+
+def _language_queries(languages: list[str], kind: str, limit: int) -> list[str]:
+    queries: list[str] = []
+    for lang in (languages or ["Hindi"])[:3]:
+        if kind == "popular":
+            queries.extend([f"New {lang} songs", f"Latest {lang} hits", f"Top {lang} songs"])
+        elif kind == "trending":
+            queries.extend([f"Trending {lang} songs", f"Top {lang} hits"])
+        elif kind == "top50":
+            queries.extend([f"Top {lang} songs", f"Best {lang} hits", f"{lang} superhit songs"])
+        elif kind == "ambient":
+            queries.extend([f"{lang} calm instrumental", f"{lang} ambient music", f"{lang} lofi"])
+        elif kind == "mood":
+            queries.extend([f"{lang} songs"])
+    return list(dict.fromkeys(queries))[:8]
+
+
+async def _catalogue_candidates(context: dict, kind: str, limit: int) -> list[dict]:
+    languages = context.get("languages") or context.get("allowed") or ["Hindi"]
+    queries = _language_queries(languages, kind, limit)
+    if not queries:
+        return []
+    results = await asyncio.gather(
+        *[search_tracks(q, limit=max(limit, 20)) for q in queries],
+        return_exceptions=True,
+    )
+    allowed = {normalize_language(lang) for lang in (context.get("allowed") or languages)}
+    songs: list[dict] = []
+    seen = set()
+    for res in results:
+        if not isinstance(res, list):
+            continue
+        for song in res:
+            if not isinstance(song, dict):
+                continue
+            lang = normalize_language(song.get("language"))
+            if allowed and lang not in allowed:
+                continue
+            sid = str(song.get("id") or "")
+            if not sid or sid in seen:
+                continue
+            seen.add(sid)
+            songs.append(song)
+    if kind == "ambient":
+        keywords = ("ambient", "calm", "instrumental", "lofi", "lo-fi", "chill", "relax", "acoustic")
+        matched = []
+        for song in songs:
+            haystack = " ".join(str(song.get(k) or "") for k in ("title", "album", "genre", "mood_tag")).lower()
+            haystack += " " + " ".join(str(t).lower() for t in (song.get("tags") or []))
+            if any(word in haystack for word in keywords):
+                song["genre"] = song.get("genre") or "Ambient"
+                song["mood_tag"] = song.get("mood_tag") or "calm"
+                matched.append(song)
+        if matched:
+            songs = matched
+    return songs
+
+
 @router.get("/popular", response_model=list[SongOut])
 async def popular_tracks(
-    limit: int = Query(10, ge=1, le=50),
+    limit: int = Query(12, ge=1, le=50),
+    current_user=Depends(get_current_user),
 ):
-    """Get trending tracks. Public so the sign-in screen can show artwork."""
-    return await get_popular_tracks(limit=limit)
+    """New releases matched to the user's language mix."""
+    context = await _user_language_context(current_user)
+    songs = await _catalogue_candidates(context, "popular", max(limit, 20))
+    return filter_and_mix_songs(songs, context, limit)
 
 
 async def _play_aggregate(half_life_days: Optional[float] = None) -> list[dict]:
@@ -223,83 +312,79 @@ async def _play_aggregate(half_life_days: Optional[float] = None) -> list[dict]:
     return ordered
 
 
-async def _fill_with_catalogue(primary: list[dict], limit: int) -> list[dict]:
-    """Top up with real catalogue tracks when play history is short."""
-    result = list(primary)
-    seen = {s["id"] for s in result}
-    if len(result) < limit:
-        try:
-            filler = await get_popular_tracks(limit=limit)
-        except Exception:
-            filler = []
-        for song in filler:
-            sid = str(song.get("id") or "")
-            if sid and sid not in seen:
-                seen.add(sid)
-                result.append(song)
-            if len(result) >= limit:
-                break
-    return result[:limit]
+async def _fill_with_catalogue(
+    primary: list[dict],
+    limit: int,
+    context: dict,
+    kind: str,
+) -> list[dict]:
+    """Select by language mix. Real play order stays first inside each language."""
+    filler = await _catalogue_candidates(context, kind, max(limit, 20))
+    return filter_and_mix_songs(list(primary or []) + filler, context, limit)
 
 
 @router.get("/trending", response_model=list[SongOut])
-async def trending_tracks(limit: int = Query(12, ge=1, le=50)):
-    """Most played tracks recently across all users, weighted to newer plays."""
+async def trending_tracks(
+    limit: int = Query(12, ge=1, le=50),
+    current_user=Depends(get_current_user),
+):
+    """Most played tracks recently, filtered and mixed by user language."""
+    context = await _user_language_context(current_user)
     ordered = await _play_aggregate(half_life_days=7.0)
-    return await _fill_with_catalogue(ordered, limit)
+    return await _fill_with_catalogue(ordered, limit, context, "trending")
 
 
 @router.get("/top50", response_model=list[SongOut])
-async def top50_tracks(limit: int = Query(50, ge=1, le=50)):
-    """Top 50 most played tracks across all users."""
+async def top50_tracks(
+    limit: int = Query(50, ge=1, le=50),
+    current_user=Depends(get_current_user),
+):
+    """Top 50 in the user's languages, ranked by real platform play counts."""
+    context = await _user_language_context(current_user)
     ordered = await _play_aggregate(half_life_days=None)
-    return await _fill_with_catalogue(ordered, limit)
+    return await _fill_with_catalogue(ordered, limit, context, "top50")
 
 
 @router.get("/ambient", response_model=list[SongOut])
-async def ambient_tracks(limit: int = Query(12, ge=1, le=30)):
-    """Real catalogue tracks tagged ambient, calm or instrumental."""
-    queries = ["ambient instrumental", "calm instrumental music", "relaxing ambient chill", "lofi instrumental" ]
-    results = await asyncio.gather(
-        *[search_tracks(q, limit=limit) for q in queries],
-        return_exceptions=True,
-    )
-    keywords = ("ambient", "calm", "instrumental", "lofi", "lo-fi", "chill", "relax", "acoustic")
-    matched: list[dict] = []
-    fallback: list[dict] = []
-    seen = set()
-    for res in results:
-        if not isinstance(res, list):
-            continue
-        for song in res:
-            sid = str(song.get("id") or "")
-            if not sid or sid in seen:
-                continue
-            seen.add(sid)
-            fallback.append(song)
-            haystack = " ".join(str(song.get(k) or "") for k in ("title", "album", "genre", "mood_tag")).lower()
-            haystack += " " + " ".join(str(t).lower() for t in (song.get("tags") or []))
-            if any(word in haystack for word in keywords):
-                song["genre"] = song.get("genre") or "Ambient"
-                song["mood_tag"] = song.get("mood_tag") or "calm"
-                matched.append(song)
-    pool = matched if matched else fallback
-    return pool[:limit]
+async def ambient_tracks(
+    limit: int = Query(12, ge=1, le=30),
+    current_user=Depends(get_current_user),
+):
+    """Calm and instrumental tracks in the user's language mix."""
+    context = await _user_language_context(current_user)
+    songs = await _catalogue_candidates(context, "ambient", max(limit, 20))
+    return filter_and_mix_songs(songs, context, limit)
 
 
 @router.get("/mood-mixes")
 async def mood_mixes(current_user=Depends(get_current_user)):
-    """Playable mixes grouped by mood from the real catalogue."""
-    from app.services.saavn_service import get_recommendations_by_mood
-
+    """Playable mood mixes in the user's language mix."""
+    context = await _user_language_context(current_user)
     moods = [
         ("calm", "Calm"), ("happy", "Happy"), ("romantic", "Romantic"),
         ("energetic", "Energetic"), ("focused", "Focused"), ("sad", "Sad"),
     ]
-    results = await asyncio.gather(
-        *[get_recommendations_by_mood(mood, limit=5) for mood, _ in moods],
-        return_exceptions=True,
-    )
+    languages = (context.get("languages") or context.get("allowed") or ["Hindi"])[:2]
+
+    async def one_mix(mood: str) -> list[dict]:
+        queries = []
+        for lang in languages:
+            queries.extend([f"{mood} {lang} songs", f"{lang} {mood} hits"])
+        results = await asyncio.gather(
+            *[search_tracks(q, limit=12) for q in queries],
+            return_exceptions=True,
+        )
+        candidates: list[dict] = []
+        for res in results:
+            if isinstance(res, list):
+                candidates.extend(res)
+        picked = filter_and_mix_songs(candidates, context, 5)
+        if len(picked) < 3:
+            fallback = await get_recommendations_by_mood(mood, limit=15)
+            picked = filter_and_mix_songs(candidates + list(fallback or []), context, 5)
+        return picked
+
+    results = await asyncio.gather(*[one_mix(mood) for mood, _ in moods], return_exceptions=True)
     mixes = []
     for (mood, label), res in zip(moods, results):
         if isinstance(res, list) and res:

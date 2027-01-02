@@ -8,20 +8,22 @@ from typing import Any, Dict, List, Optional
 
 from app import database
 from app.config import get_settings
-from app.services.providers.audius import AudiusProvider
 from app.services.providers.base import SongProvider, classify_category
-from app.services.providers.jamendo import JamendoProvider
 from app.services.providers.saavn import SaavnProvider
-from app.services.providers.youtube import YouTubeProvider
+from app.services.saavn_service import (
+    _base_title_key as _saavn_base_title_key,
+    _canonical_tokens as _saavn_canonical_tokens,
+    _requested_variants,
+    _variant_kind_for,
+)
+from app.services.search_rules import apply_search_rules
+from app.services.song_tags import ensure_song_tags
 
 logger = logging.getLogger("lyribotix.providers")
 settings = get_settings()
 
 _PROVIDERS: List[SongProvider] = [
     SaavnProvider(),
-    AudiusProvider(),
-    JamendoProvider(),
-    YouTubeProvider(),
 ]
 _BY_NAME: Dict[str, SongProvider] = {p.name: p for p in _PROVIDERS}
 _ENABLED_OVERRIDES: Dict[str, bool] = {}
@@ -116,8 +118,18 @@ def _norm_tokens(value: Any) -> List[str]:
     return [t for t in re.split(r"[^a-z0-9]+", str(value or "").lower()) if t]
 
 
+def _canon_tokens(value: Any) -> List[str]:
+    if isinstance(value, (list, tuple)):
+        return [str(t) for t in value]
+    return _saavn_canonical_tokens(value)
+
+
 def _compact(value: Any) -> str:
-    return "".join(_norm_tokens(value))
+    return "".join(_canon_tokens(value))
+
+
+def _base_title(song: Dict[str, Any]) -> str:
+    return _saavn_base_title_key(song.get("title"))
 
 
 def _first_artist(song: Dict[str, Any]) -> str:
@@ -136,17 +148,62 @@ def _duration(song: Dict[str, Any]) -> int:
 def _is_duplicate(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
     if str(a.get("id")) == str(b.get("id")):
         return True
-    if _compact(a.get("title")) != _compact(b.get("title")):
-        return False
-    if not _compact(a.get("title")):
-        return False
-    artist_a, artist_b = _first_artist(a), _first_artist(b)
-    if artist_a and artist_b and artist_a != artist_b:
+    base_a, base_b = _base_title(a), _base_title(b)
+    if not base_a or base_a != base_b:
         return False
     da, db_ = _duration(a), _duration(b)
-    if da and db_ and abs(da - db_) > 5:
+    if da and db_ and abs(da - db_) > 8:
+        return False
+    artist_a, artist_b = _first_artist(a), _first_artist(b)
+    if da and db_ and abs(da - db_) <= 8:
+        # Same title and length: treat as the same recording even when a
+        # compilation lists different performers.
+        return True
+    if artist_a and artist_b and artist_a != artist_b:
         return False
     return True
+
+
+def _is_variant_song(song: Dict[str, Any]) -> bool:
+    if song.get("is_variant"):
+        return True
+    return bool(song.get("variant_kind"))
+
+
+def _original_score(song: Dict[str, Any]) -> float:
+    score = 0.0
+    if song.get("is_official"):
+        score += 2.0
+    album = str(song.get("album") or "")
+    low = album.lower()
+    compilation = any(
+        re.search(rf"(^|[^a-z]){re.escape(word)}([^a-z]|$)", low)
+        for word in (
+            "hits", "top 50", "top 100", "best of", "best", "collection", "anthems",
+            "swag", "mashup", "party", "sad songs", "bollywood", "punjabi",
+            "bhojpuri", "jukebox", "playlist", "chart", "trending", "hunk",
+            "vol.", "volume", "golden", "superhit", "cover", "all time",
+        )
+    )
+    if album and not compilation:
+        score += 2.0
+        if song.get("film"):
+            score += 1.0
+    if _is_variant_song(song):
+        score -= 4.0
+    return score
+
+
+def _dedupe_quality(song: Dict[str, Any]) -> tuple:
+    kind = str(song.get("variant_kind") or "")
+    return (
+        1 if not _is_variant_song(song) else 0,
+        int(round(_original_score(song) * 10)),
+        1 if song.get("audio_url") else 0,
+        int(song.get("popularity") or 0),
+        int(song.get("user_plays") or 0),
+        -len(str(song.get("artist") or "")),
+    )
 
 
 def dedupe_songs(songs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -154,14 +211,20 @@ def dedupe_songs(songs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     for song in songs or []:
         if not isinstance(song, dict):
             continue
-        existing = next((item for item in out if _is_duplicate(item, song)), None)
-        if existing is None:
+        index = next((i for i, item in enumerate(out) if _is_duplicate(item, song)), None)
+        if index is None:
             out.append(song)
             continue
+        existing = out[index]
+        keep, drop = (song, existing) if _dedupe_quality(song) > _dedupe_quality(existing) else (existing, song)
         # Fill missing metadata from the duplicate; prefer a full stream entry.
-        for key in ("genre", "language", "mood_tag", "image", "year", "film", "composer"):
-            if not existing.get(key) and song.get(key):
-                existing[key] = song[key]
+        for key in (
+            "genre", "language", "mood_tag", "tempo", "image", "year", "film",
+            "composer", "label", "is_official", "audio_url", "preview_url", "album",
+        ):
+            if not keep.get(key) and drop.get(key):
+                keep[key] = drop[key]
+        out[index] = keep
     return out
 
 
@@ -182,18 +245,37 @@ def _taste_bonus(song: Dict[str, Any], taste: Optional[Dict[str, Any]]) -> float
 
 
 def relevance_score(query: str, song: Dict[str, Any]) -> float:
-    q_tokens = _norm_tokens(query)
+    q_tokens = _canon_tokens(query)
     if not q_tokens:
         return 0.0
     q_text = " ".join(q_tokens)
+    q_compact = "".join(q_tokens)
     title = str(song.get("title") or "")
-    title_tokens = _norm_tokens(title)
+    title_tokens = _canon_tokens(title)
     title_text = " ".join(title_tokens)
+    title_compact = "".join(title_tokens)
     artist_text = str(song.get("artist") or "").lower()
+    artist_tokens = set(_canon_tokens(song.get("artist")))
+    actors_raw = song.get("actors") or song.get("starring") or ""
+    if isinstance(actors_raw, (list, tuple)):
+        actors_raw = " ".join(str(a) for a in actors_raw)
+    people_tokens = set(_canon_tokens(f"{actors_raw} {song.get('film') or ''}"))
     score = 0.0
-    if title_text and title_text == q_text:
+    repeated_half = ""
+    if len(q_tokens) == 1 and len(q_compact) >= 4 and len(q_compact) % 2 == 0:
+        half = q_compact[: len(q_compact) // 2]
+        if half == q_compact[len(q_compact) // 2:]:
+            repeated_half = half
+    if repeated_half and title_tokens[:2] == [repeated_half, repeated_half]:
         score = 1.0
-    elif title_text.startswith(q_text):
+    elif title_text and (
+        title_text == q_text
+        or (title_compact == q_compact and not (repeated_half and len(title_tokens) == 1))
+    ):
+        score = 1.0
+    elif title_compact and len(q_compact) >= 4 and title_compact.startswith(q_compact):
+        score = 0.9 if repeated_half and len(title_tokens) == 1 else 0.97
+    elif title_text and title_text.startswith(q_text):
         score = 0.95
     elif q_text in title_text:
         score = 0.9
@@ -202,6 +284,12 @@ def relevance_score(query: str, song: Dict[str, Any]) -> float:
     elif title_text and title_text in q_text:
         score = 0.78
     elif q_text and q_text in artist_text:
+        score = 0.94
+    elif len(q_tokens) >= 2 and set(q_tokens) <= artist_tokens:
+        score = 0.94
+    elif len(q_tokens) >= 2 and set(q_tokens) <= people_tokens:
+        score = 0.88
+    elif len(q_tokens) == 1 and q_tokens[0] in artist_tokens:
         score = 0.72
     else:
         overlap = set(q_tokens) & set(title_tokens)
@@ -209,24 +297,33 @@ def relevance_score(query: str, song: Dict[str, Any]) -> float:
             score = 0.5 + 0.25 * (len(overlap) / len(q_tokens))
         else:
             score = difflib.SequenceMatcher(None, q_text, title_text).ratio() * 0.45
+    requested = _requested_variants(query)
+    variant_kind = str(song.get("variant_kind") or "")
+    if _is_variant_song(song) and not (
+        variant_kind in requested or "variant" in requested
+    ):
+        score = min(score, 0.6)
     return round(min(1.0, score), 4)
 
 
 def rank_merged(query: str, songs: List[Dict[str, Any]], taste=None) -> List[Dict[str, Any]]:
-    for index, song in enumerate(songs):
-        song["_order"] = index
-        if "_saavn_rank" not in song:
-            song["_saavn_rank"] = index if song.get("source") == "saavn" else 10**6
+    requested = _requested_variants(query)
+
     def key(song):
         relevance = relevance_score(query, song)
-        # Preserve the provider's own ranking (e.g. lyric matches from Saavn)
-        # when relevance is equal, then popularity, then taste ties.
+        variant_kind = str(song.get("variant_kind") or "")
+        penalized = _is_variant_song(song) and not (
+            variant_kind in requested or "variant" in requested
+        )
         return (
             relevance,
-            -int(song.get("_saavn_rank", 10**6)),
+            1 if not penalized else 0,
+            _original_score(song),
             int(song.get("popularity") or 0),
+            int(song.get("user_plays") or 0),
             _taste_bonus(song, taste),
         )
+
     ranked = sorted(songs, key=key, reverse=True)
     for song in ranked:
         song["score"] = relevance_score(query, song)
@@ -235,7 +332,51 @@ def rank_merged(query: str, songs: List[Dict[str, Any]], taste=None) -> List[Dic
     return ranked
 
 
-def _ensure_fields(song: Dict[str, Any], source_name: str, provider: SongProvider) -> Dict[str, Any]:
+async def _attach_user_plays(songs: List[Dict[str, Any]]) -> None:
+    """Add real platform play counts to each candidate before ranking."""
+    db = database.db
+    if db is None or not songs:
+        return
+    lookup: Dict[str, List[str]] = {}
+    for song in songs:
+        sid = str(song.get("id") or "")
+        if not sid:
+            continue
+        keys = {sid, sid.split(":")[-1], f"saavn:{sid.split(':')[-1]}"}
+        for key in keys:
+            if key:
+                lookup.setdefault(key, []).append(sid)
+        song.setdefault("user_plays", 0)
+    ids = list(lookup.keys())
+    counts: Dict[str, int] = {}
+    try:
+        rows = await db.user_interactions_extended.aggregate([
+            {"$match": {
+                "song_id": {"$in": ids},
+                "event_type": {"$in": [
+                    "song_played", "song_listened", "song_completed",
+                    "song_replayed", "search_then_play",
+                ]},
+            }},
+            {"$group": {"_id": "$song_id", "count": {"$sum": 1}}},
+        ]).to_list(length=5000)
+        counts = {str(row.get("_id")): int(row.get("count", 0)) for row in rows}
+    except Exception:
+        counts = {}
+    for song in songs:
+        sid = str(song.get("id") or "")
+        total = 0
+        for key in {sid, sid.split(":")[-1], f"saavn:{sid.split(':')[-1]}"}:
+            total += counts.get(key, 0)
+        song["user_plays"] = total
+
+
+def _ensure_fields(
+    song: Dict[str, Any],
+    source_name: str,
+    provider: SongProvider,
+    query: str = "",
+) -> Dict[str, Any]:
     song.setdefault("source", source_name)
     terms = provider.terms()
     song.setdefault("license", terms.get("license", ""))
@@ -243,6 +384,17 @@ def _ensure_fields(song: Dict[str, Any], source_name: str, provider: SongProvide
         song["attribution"] = f"{song.get('artist') or 'Unknown'} — {song.get('title') or 'Track'} ({provider.display_name})"
     song.setdefault("stream_type", "audio")
     song.setdefault("is_preview", False)
+    if "is_variant" not in song:
+        variant_kind = _variant_kind_for(song.get("title"), song.get("album") or "")
+        song["is_variant"] = bool(variant_kind)
+        song["variant_kind"] = variant_kind or None
+    if "is_official" not in song:
+        song["is_official"] = False
+    ensure_song_tags(
+        song,
+        hint=query,
+        default_language="Hindi" if source_name == "saavn" else "English",
+    )
     song.setdefault("category", classify_category(song.get("language"), song.get("title"), song.get("artist")))
     return song
 
@@ -271,8 +423,9 @@ async def search_all(
         return []
     target = max(1, min(int(limit or 12), 200))
     per_provider = max(target, 10)
+    timeout = max(settings.PROVIDER_TIMEOUT, 9.0) if deep else settings.PROVIDER_TIMEOUT
     results = await asyncio.gather(
-        *[_search_provider(p, query, per_provider, deep, taste) for p in providers],
+        *[_search_provider(p, query, per_provider, deep, taste, timeout=timeout) for p in providers],
         return_exceptions=True,
     )
     merged: List[Dict[str, Any]] = []
@@ -285,9 +438,11 @@ async def search_all(
             # Never present a preview-only item as a full song.
             if song.get("is_preview"):
                 continue
-            merged.append(_ensure_fields(song, provider.name, provider))
+            merged.append(_ensure_fields(song, provider.name, provider, query))
     deduped = dedupe_songs(merged)
+    await _attach_user_plays(deduped)
     ranked = rank_merged(query, deduped, taste)
+    ranked = await apply_search_rules(query, ranked)
     return ranked[:target]
 
 
@@ -328,7 +483,7 @@ def _album_cards(songs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     for song in songs:
         name = song.get("album") or song.get("film") or ""
         key = _compact(name)
-        if not name or not key or song.get("source") == "youtube":
+        if not name or not key:
             continue
         entry = index.get(key)
         if not entry:
@@ -388,7 +543,7 @@ async def search_grouped_all(
         if isinstance(saavn_res, list):
             for song in saavn_res:
                 if isinstance(song, dict) and not song.get("is_preview"):
-                    decorated = _ensure_fields(song, "saavn", _BY_NAME["saavn"])
+                    decorated = _ensure_fields(song, "saavn", _BY_NAME["saavn"], query)
                     decorated["_saavn_rank"] = saavn_rank
                     saavn_rank += 1
                     merged.append(decorated)
@@ -397,9 +552,11 @@ async def search_grouped_all(
             continue
         for song in result:
             if isinstance(song, dict) and not song.get("is_preview"):
-                merged.append(_ensure_fields(song, provider.name, provider))
+                merged.append(_ensure_fields(song, provider.name, provider, query))
     deduped = dedupe_songs(merged)
+    await _attach_user_plays(deduped)
     ranked = rank_merged(query, deduped, taste)
+    ranked = await apply_search_rules(query, ranked)
     top = ranked[0] if ranked else None
     artists = _artist_cards(query, ranked)
     if saavn_grouped and isinstance(saavn_grouped, dict):
@@ -407,7 +564,7 @@ async def search_grouped_all(
     return {
         "query": query,
         "top_result": top,
-        "songs": ranked[1:] if ranked else [],
+        "songs": ranked if ranked else [],
         "artists": artists,
         "albums": _album_cards(ranked),
         "total": len(ranked),

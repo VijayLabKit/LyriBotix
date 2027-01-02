@@ -34,6 +34,7 @@ from app.services.auth_service import (
     is_admin_email,
     verify_password,
 )
+from app.services.language_service import normalize_languages
 from app.services.notifications_service import create_for_user
 from app.services.playlists_service import refresh_default_playlists
 from app.services.roles import (
@@ -68,12 +69,13 @@ def _public_user(user: dict) -> UserPublic:
         privacy_consent=bool(user.get("privacy_consent", True)),
         activity_consent=bool(user.get("activity_consent", True)),
         promo_opt_out=bool(user.get("promo_opt_out", False)),
+        preferred_languages=normalize_languages(user.get("preferred_languages") or []),
         created_at=user["created_at"],
     )
 
 
 def _issue_token(user: dict) -> str:
-    return create_access_token(str(user["_id"]))
+    return create_access_token(str(user["_id"]), int(user.get("token_version") or 0))
 
 
 async def _log_login(db, user: dict, request: Request, event: str = "login") -> None:
@@ -124,6 +126,7 @@ async def signup(
         "activity_consent": activity_consent,
         "activity_consent_at": now,
         "promo_opt_out":   False,
+        "preferred_languages": normalize_languages(payload.preferred_languages),
         "created_at":      now,
         "last_login_at":   now,
         "last_active_at":  now,
@@ -206,6 +209,20 @@ async def me(current_user=Depends(get_current_user)):
     return _public_user(current_user)
 
 
+@router.post("/logout")
+async def logout(
+    db=Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """End every active token for this user."""
+    user_id = str(current_user["_id"])
+    await db.users.update_one(
+        {"_id": user_id},
+        {"$inc": {"token_version": 1}},
+    )
+    return {"status": "logged_out"}
+
+
 @router.put("/me", response_model=UserPublic)
 async def update_me(
     payload: UpdateProfileRequest,
@@ -236,6 +253,15 @@ async def update_me(
 
     if payload.avatar_url is not None:
         patch["avatar_url"] = payload.avatar_url.strip() or None
+
+    if payload.preferred_languages is not None:
+        languages = normalize_languages(payload.preferred_languages)
+        if not languages:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Choose at least one preferred language.",
+            )
+        patch["preferred_languages"] = languages
 
     if not patch:
         return _public_user(current_user)

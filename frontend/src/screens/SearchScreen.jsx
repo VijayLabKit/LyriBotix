@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
-import { Play, Search, X } from "lucide-react";
-import { searchMusicGrouped } from "../api";
+import { Search, TrendingUp, X } from "lucide-react";
+import {
+  getMusicRecommendations,
+  getPopularTracks,
+  getTrendingSearches,
+  searchMusicGrouped,
+} from "../api";
 import { useApp } from "../hooks/useApp";
 import { usePlayer } from "../hooks/usePlayer";
 import { normalizeSong, songId } from "../utils/song";
@@ -53,6 +58,7 @@ export default function SearchScreen() {
     recentSearches,
     addRecentSearch,
     removeRecentSearch,
+    clearRecentSearches,
     navigate,
     goBack,
   } = useApp();
@@ -63,7 +69,8 @@ export default function SearchScreen() {
   const [error, setError] = useState("");
   const [resultLimit, setResultLimit] = useState(PAGE_SIZE);
   const [hasMore, setHasMore] = useState(false);
-  const [showAllRecent, setShowAllRecent] = useState(false);
+  const [trending, setTrending] = useState([]);
+  const [recommended, setRecommended] = useState([]);
 
   useEffect(() => {
     const q = searchQuery.trim();
@@ -81,9 +88,6 @@ export default function SearchScreen() {
         setGrouped(next);
         setError("");
         setHasMore(next.total >= resultLimit && resultLimit < MAX_RESULTS);
-        if (!isLoadMore) {
-          addRecentSearch(q, next.top?.image || next.songs[0]?.image || null);
-        }
       } catch (err) {
         if (active) setError(err.message || "Search failed.");
       } finally {
@@ -98,19 +102,75 @@ export default function SearchScreen() {
       active = false;
       clearTimeout(timer);
     };
-  }, [searchQuery, resultLimit, addRecentSearch]);
+  }, [searchQuery, resultLimit]);
 
   const hasQuery = Boolean(searchQuery.trim());
+
+  // Fill the empty search page with trending searches and song suggestions.
+  useEffect(() => {
+    if (hasQuery) return undefined;
+    let active = true;
+    (async () => {
+      try {
+        const items = await getTrendingSearches();
+        if (active) setTrending(Array.isArray(items) ? items : []);
+      } catch {
+        // The search page still works without trending data.
+      }
+      try {
+        let songs = await getMusicRecommendations("calm", 8);
+        let list = (Array.isArray(songs) ? songs : []).map(normalizeSong).filter(Boolean);
+        if (!list.length) {
+          songs = await getPopularTracks(8);
+          list = (Array.isArray(songs) ? songs : []).map(normalizeSong).filter(Boolean);
+        }
+        if (active) setRecommended(list.slice(0, 8));
+      } catch {
+        // Recommendations are optional.
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [hasQuery]);
+
   const visibleGroup = hasQuery ? grouped : EMPTY_GROUP;
   const visibleError = hasQuery ? error : "";
   const visibleLoading = hasQuery && loading;
-  const visibleRecents = showAllRecent ? recentSearches : recentSearches.slice(0, 5);
   const hasResults = Boolean(
-    visibleGroup.top || visibleGroup.songs.length || visibleGroup.artists.length || visibleGroup.albums.length
+    visibleGroup.songs.length ||
+      visibleGroup.artists.length ||
+      visibleGroup.albums.length
   );
 
-  const playFromSearch = (song, list = null) =>
+  const runSearch = (query, image = null) => {
+    const q = String(query || "").trim();
+    if (!q) return;
+    setResultLimit(PAGE_SIZE);
+    setSearchQuery(q);
+    addRecentSearch(q, image);
+  };
+
+  const saveCurrentSearch = (image = null) => {
+    const q = searchQuery.trim();
+    if (q) addRecentSearch(q, image);
+  };
+
+  const playFromSearch = (song, list = null) => {
+    saveCurrentSearch(song?.image || song?.image_url || null);
     playTrack(song, list, { source: "search", searchQuery: searchQuery.trim() });
+  };
+
+  const openArtist = (artist) => {
+    saveCurrentSearch(artist?.image || null);
+    navigate("artist", { artist: artist.name });
+  };
+
+  const playAlbum = (album) => {
+    if (!album.songs?.length) return;
+    saveCurrentSearch(album.image || null);
+    playTrack(album.songs[0], album.songs, { source: "album" });
+  };
 
   return (
     <div className="search-page">
@@ -127,7 +187,11 @@ export default function SearchScreen() {
               setSearchQuery(e.target.value);
               setResultLimit(PAGE_SIZE);
             }}
-            onKeyDown={(e) => e.key === "Enter" && addRecentSearch(searchQuery)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              saveCurrentSearch(visibleGroup.songs[0]?.image || null);
+            }}
             aria-label="Search music"
           />
         </div>
@@ -143,29 +207,26 @@ export default function SearchScreen() {
         </button>
       </div>
 
-      {!searchQuery.trim() ? (
+      {!hasQuery ? (
         <>
           <div className="section-head tight">
             <h2 className="section-title">Recent Searches</h2>
-            {recentSearches.length > 5 && (
-              <button className="link-action" onClick={() => setShowAllRecent((v) => !v)}>
-                {showAllRecent ? "Show less" : "See all"}
+            {recentSearches.length > 0 && (
+              <button className="link-action" onClick={() => clearRecentSearches()}>
+                Clear all
               </button>
             )}
           </div>
           {recentSearches.length ? (
             <div className="recent-search-list">
-              {visibleRecents.map((item) => {
+              {recentSearches.slice(0, 10).map((item) => {
                 const q = typeof item === "string" ? item : item.query;
                 const image = typeof item === "string" ? null : item.image;
                 return (
                   <div key={q} className="recent-search-row">
                     <button
                       className="recent-search-btn"
-                      onClick={() => {
-                        setResultLimit(PAGE_SIZE);
-                        setSearchQuery(q);
-                      }}
+                      onClick={() => runSearch(q, image)}
                     >
                       <AlbumArt image={image} size={40} radius="8px" />
                       <span className="row-title recent-label">{q}</span>
@@ -183,6 +244,49 @@ export default function SearchScreen() {
             </div>
           ) : (
             <EmptyState message="Your recent searches will appear here." />
+          )}
+
+          {trending.length > 0 && (
+            <>
+              <div className="section-head tight">
+                <h2 className="section-title">
+                  <TrendingUp size={18} aria-hidden="true" /> Trending searches
+                </h2>
+              </div>
+              <div className="trending-chips">
+                {trending.map((query) => (
+                  <button
+                    key={query}
+                    type="button"
+                    className="trending-chip"
+                    onClick={() => runSearch(query)}
+                  >
+                    {query}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {recommended.length > 0 && (
+            <>
+              <div className="section-head tight">
+                <h2 className="section-title">Recommended for you</h2>
+              </div>
+              <div className="track-list search-results-list">
+                {recommended.map((song, i) => (
+                  <TrackRow
+                    key={songId(song) || i}
+                    song={song}
+                    index={i}
+                    list={recommended}
+                    onPlay={(s) =>
+                      playTrack(s, recommended, { source: "recommendation" })
+                    }
+                  />
+                ))}
+              </div>
+            </>
           )}
         </>
       ) : (
@@ -203,36 +307,6 @@ export default function SearchScreen() {
             <ErrorState message={visibleError} />
           ) : hasResults ? (
             <>
-              {visibleGroup.top && (
-                <>
-                  <div className="section-head tight">
-                    <h2 className="section-title">Top result</h2>
-                  </div>
-                  <button
-                    type="button"
-                    className="top-result-card"
-                    onClick={() => playFromSearch(visibleGroup.top, [visibleGroup.top])}
-                  >
-                    <AlbumArt
-                      image={visibleGroup.top.image || visibleGroup.top.image_url}
-                      size={72}
-                      colorIndex={0}
-                    />
-                    <span className="top-result-info">
-                      <span className="row-title top-result-title">{visibleGroup.top.title}</span>
-                      <span className="sub-title">
-                        {visibleGroup.top.artist}
-                        {visibleGroup.top.album ? ` • ${visibleGroup.top.album}` : ""}
-                        {visibleGroup.top.year ? ` • ${visibleGroup.top.year}` : ""}
-                      </span>
-                    </span>
-                    <span className="top-result-play" aria-hidden="true">
-                      <Play size={18} />
-                    </span>
-                  </button>
-                </>
-              )}
-
               {visibleGroup.songs.length > 0 && (
                 <>
                   <div className="section-head tight">
@@ -264,7 +338,7 @@ export default function SearchScreen() {
                         key={artist.id || artist.name}
                         type="button"
                         className="search-result-card"
-                        onClick={() => navigate("artist", { artist: artist.name })}
+                        onClick={() => openArtist(artist)}
                       >
                         <AlbumArt
                           image={artist.image}
@@ -293,10 +367,7 @@ export default function SearchScreen() {
                         key={album.id || album.name}
                         type="button"
                         className="search-result-card"
-                        onClick={() =>
-                          album.songs?.length &&
-                          playTrack(album.songs[0], album.songs, { source: "album" })
-                        }
+                        onClick={() => playAlbum(album)}
                       >
                         <AlbumArt
                           image={album.image}
@@ -321,7 +392,9 @@ export default function SearchScreen() {
                     type="button"
                     className="btn btn-secondary"
                     disabled={loadingMore}
-                    onClick={() => setResultLimit((value) => Math.min(MAX_RESULTS, value + PAGE_SIZE))}
+                    onClick={() =>
+                      setResultLimit((value) => Math.min(MAX_RESULTS, value + PAGE_SIZE))
+                    }
                   >
                     {loadingMore ? "Loading..." : "Load more songs"}
                   </button>
@@ -331,7 +404,9 @@ export default function SearchScreen() {
           ) : (
             <EmptyState
               title="No close match"
-              message={visibleGroup.message || `No close match for "${searchQuery.trim()}".`}
+              message={
+                visibleGroup.message || `No close match for "${searchQuery.trim()}".`
+              }
             />
           )}
         </>

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, ChevronUp, ListMusic, Play, UserRound } from "lucide-react";
+import { ChevronDown, ChevronUp, ListMusic, UserRound } from "lucide-react";
 import { usePlayer } from "../hooks/usePlayer";
 import { useApp } from "../hooks/useApp";
 import { searchMusic } from "../api";
 import { extractList, songId } from "../utils/song";
 import useLyrics from "../hooks/useLyrics";
 import AlbumArt from "./AlbumArt";
+import PlayStateIcon from "./PlayStateIcon";
 import useOverlayBack from "../hooks/useOverlayBack";
 
 /**
@@ -22,6 +23,7 @@ export default function NowPlayingDetails() {
     autofillLoading,
     playFromQueue,
     playTrack,
+    togglePlay,
   } = usePlayer();
   const { getArtistProfile, navigate } = useApp();
   const { lyrics, loading: lyricsLoading } = useLyrics(currentSong);
@@ -216,16 +218,19 @@ export default function NowPlayingDetails() {
                     <button
                       type="button"
                       key={songId(song) || i}
-                      className="np-track"
-                      onClick={() => playTrack(song, artistSongs)}
-                      aria-label={`Play ${song.title || "track"}`}
+                      className={`np-track${songId(song) === currentId ? " active" : ""}`}
+                      onClick={() => {
+                        if (songId(song) === currentId) togglePlay();
+                        else playTrack(song, artistSongs);
+                      }}
+                      aria-label={`${songId(song) === currentId ? "Toggle" : "Play"} ${song.title || "track"}`}
                     >
                       <AlbumArt image={song.image || song.image_url} size={40} colorIndex={i} />
                       <span className="np-track-text">
                         <span className="row-title truncate">{song.title || "Untitled Track"}</span>
                         <span className="sub-title truncate">{song.album || artistName}</span>
                       </span>
-                      <Play size={14} className="np-play-icon" />
+                      <PlayStateIcon song={song} size={14} className="np-play-icon" />
                     </button>
                   ))}
                 </div>

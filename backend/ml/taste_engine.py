@@ -524,10 +524,27 @@ async def recommend_for_user(
     exclude_ids: Optional[Iterable[str]] = None,
 ) -> Dict[str, Any]:
     """Return ranked real-catalogue tracks plus the profile that produced them."""
+    from app import database as _database
+    from app.services.language_service import (
+        filter_and_mix_songs,
+        get_language_context,
+        normalize_language,
+    )
     from app.services.music_service import search_tracks
 
     profile = await get_taste_profile_v2(user_id)
     events = await _load_events(user_id)
+    db = _database.db
+    user_doc = None
+    if db is not None:
+        try:
+            user_doc = await db.users.find_one({"_id": user_id})
+        except Exception:
+            user_doc = None
+    language_context = await get_language_context(
+        db, user_doc or {"_id": user_id, "preferred_languages": []}
+    )
+    mix_languages = language_context.get("languages") or language_context.get("allowed") or ["Hindi"]
     recent_ids = {str(e.get("song_id")) for e in events if e.get("song_id")}
     if exclude_ids:
         recent_ids.update(str(item) for item in exclude_ids if item)
@@ -562,16 +579,17 @@ async def recommend_for_user(
         queries.append(f"{item['name']} songs")
     for item in profile.get("top_artists", [])[:2]:
         queries.append(f"{item['name']} songs")
-    for item in profile.get("top_languages", [])[:1]:
-        queries.append(f"{item['name']} songs")
+    for lang in mix_languages[:2]:
+        queries.append(f"{lang} songs")
     if not queries:
-        queries = ["Trending Hindi", "Top Bollywood Hits"]
+        queries = [f"{mix_languages[0]} songs", f"Trending {mix_languages[0]}"]
 
     import asyncio
 
     unique_queries = list(dict.fromkeys(queries))[:6]
+    fetch_limit = min(max(limit * 2, 20), 50)
     results = await asyncio.gather(
-        *[search_tracks(q, limit=max(limit, 10)) for q in unique_queries],
+        *[search_tracks(q, limit=fetch_limit) for q in unique_queries],
         return_exceptions=True,
     )
     candidates: List[Dict[str, Any]] = []
@@ -582,23 +600,30 @@ async def recommend_for_user(
             logger.debug("Taste candidate query failed: %s", res)
 
     # Ensure every candidate carries normalized genre/language fields.
+    allowed_languages = {normalize_language(lang) for lang in (language_context.get("allowed") or mix_languages)}
+    filtered_candidates = []
     for song in candidates:
         genre, lang = normalize_genre_language(song.get("genre"), song.get("language"))
         if genre:
             song["genre"] = genre
         if lang:
             song["language"] = lang
+        song_lang = normalize_language(song.get("language") or lang)
+        if allowed_languages and song_lang and song_lang not in allowed_languages:
+            continue
+        filtered_candidates.append(song)
 
     selected = select_recommendations(
-        candidates,
+        filtered_candidates,
         profile,
-        limit=limit,
+        limit=min(max(limit * 3, 15), 50),
         seed_song=seed_song,
         recent_ids=recent_ids,
         last_artist=seed.get("artist") or profile.get("last_artist"),
         discovery_ratio=discovery_ratio,
         session_profile=session_profile,
     )
+    selected = filter_and_mix_songs(selected, language_context, limit)
     return {"songs": selected, "profile": profile}
 
 

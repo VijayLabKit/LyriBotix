@@ -1,7 +1,7 @@
 """LyriBotix - Music service across all enabled providers.
 
 Keeps the old function names while routing search, lookup and streams through
-the provider layer (JioSaavn, Audius, Jamendo, YouTube).
+the provider layer (JioSaavn).
 """
 
 from typing import Any, Dict, List, Optional

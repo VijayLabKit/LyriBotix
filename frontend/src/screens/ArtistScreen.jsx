@@ -1,16 +1,17 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Pencil, Play, Shuffle, UserRound } from "lucide-react";
+import { ArrowLeft, Pencil, Shuffle, UserRound } from "lucide-react";
 import { searchMusic } from "../api";
 import { useApp } from "../hooks/useApp";
 import { usePlayer } from "../hooks/usePlayer";
 import { extractList, songId } from "../utils/song";
 import TrackRow from "../components/TrackRow";
+import PlayStateIcon from "../components/PlayStateIcon";
 import ImagePicker from "../components/ImagePicker";
 import { EmptyState, ErrorState, SkeletonRows } from "../components/StateViews";
 
 export default function ArtistScreen() {
   const { selectedArtist, goBack, getArtistProfile, saveArtistProfile, toast } = useApp();
-  const { playTrack } = usePlayer();
+  const { playTrack, togglePlay, currentSong } = usePlayer();
 
   const artistName = (selectedArtist || "").trim();
   const profile = getArtistProfile(artistName);
@@ -181,10 +182,14 @@ export default function ArtistScreen() {
           <div className="action-row">
             <button
               className="btn btn-accent"
-              onClick={() => songs.length && playTrack(songs[0], songs)}
+              onClick={() => {
+                if (!songs.length) return;
+                if (currentSong?.id === songs[0].id) togglePlay();
+                else playTrack(songs[0], songs);
+              }}
               disabled={!songs.length}
             >
-              <Play size={16} /> Play
+              <PlayStateIcon song={songs[0]} size={16} /> Play
             </button>
             <button
               className="btn btn-secondary"

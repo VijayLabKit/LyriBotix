@@ -1,10 +1,10 @@
-import { Pause, Play } from "lucide-react";
+import { Loader2, Pause, Play } from "lucide-react";
 import { usePlayer } from "../hooks/usePlayer";
 import { useApp } from "../hooks/useApp";
 import AlbumArt from "./AlbumArt";
 
 export default function MiniPlayer() {
-  const { currentSong, isPlaying, currentTime, duration, togglePlay } = usePlayer();
+  const { currentSong, isPlaying, isLoading, currentTime, duration, togglePlay } = usePlayer();
   const { setNowPlayingOpen } = useApp();
 
   if (!currentSong) return null;
@@ -28,14 +28,11 @@ export default function MiniPlayer() {
         <div className="mini-player-info">
           <div className="row-title">{currentSong.title}</div>
           <div className="sub-title">{currentSong.artist}</div>
-          {(currentSong.source === "youtube" || currentSong.stream_type === "embed") && (
-            <div className="yt-mini-hint">Keep this screen open to play</div>
-          )}
         </div>
       </button>
       <button
         className="mini-ring-btn"
-        aria-label={isPlaying ? "Pause" : "Play"}
+        aria-label={isLoading ? "Loading" : isPlaying ? "Pause" : "Play"}
         onClick={(e) => {
           e.stopPropagation();
           togglePlay();
@@ -52,7 +49,13 @@ export default function MiniPlayer() {
             strokeDashoffset={circumference * (1 - progress)}
           />
         </svg>
-        {isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} className="play-nudge-sm" />}
+        {isLoading ? (
+          <Loader2 size={18} className="spin" aria-hidden="true" />
+        ) : isPlaying ? (
+          <Pause size={18} fill="currentColor" />
+        ) : (
+          <Play size={18} className="play-nudge-sm" />
+        )}
       </button>
     </div>
   );

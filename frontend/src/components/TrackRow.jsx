@@ -1,4 +1,4 @@
-import { Heart, ListPlus, Plus, SkipForward } from "lucide-react";
+import { Heart, ListPlus, Loader2, Pause, Play, Plus, SkipForward } from "lucide-react";
 import AlbumArt from "./AlbumArt";
 import MoodBadge from "./MoodBadge";
 import TrackMenu from "./TrackMenu";
@@ -8,12 +8,19 @@ import { songId } from "../utils/song";
 
 export default function TrackRow({ song, index, list, showMood = false, menuItems = [], onPlay }) {
   const { isLiked, toggleLike, setAddToPlaylistTrack } = useApp();
-  const { currentSong, playTrack, playNext, addToQueue } = usePlayer();
+  const { currentSong, isPlaying, isLoading, playTrack, togglePlay, playNext, addToQueue } = usePlayer();
   const id = songId(song);
-  const active = currentSong && (currentSong.id || currentSong.song_id) === id;
+  const active = Boolean(id && currentSong && songId(currentSong) === id);
+  const loading = active && isLoading;
+  const playing = active && isPlaying;
   const liked = isLiked(song);
 
   const handlePlay = () => {
+    // Tapping the current row pauses or resumes it without restarting.
+    if (active) {
+      togglePlay();
+      return;
+    }
     if (onPlay) onPlay(song);
     else playTrack(song, list);
   };
@@ -44,12 +51,29 @@ export default function TrackRow({ song, index, list, showMood = false, menuItem
 
   return (
     <div
-      className={`track-row${active ? " active" : ""}`}
+      className={`track-row${active ? " active" : ""}${loading ? " loading" : ""}`}
       role="button"
       tabIndex={0}
       onClick={handlePlay}
       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), handlePlay())}
     >
+      <button
+        type="button"
+        className="track-play-btn"
+        aria-label={loading ? "Loading" : playing ? "Pause" : "Play"}
+        onClick={(e) => {
+          e.stopPropagation();
+          handlePlay();
+        }}
+      >
+        {loading ? (
+          <Loader2 size={16} className="spin" aria-hidden="true" />
+        ) : playing ? (
+          <Pause size={16} fill="currentColor" aria-hidden="true" />
+        ) : (
+          <Play size={16} fill="currentColor" aria-hidden="true" />
+        )}
+      </button>
       {typeof index === "number" && <span className="sub-title track-index">{index + 1}</span>}
       <AlbumArt image={song.image || song.image_url} size={48} colorIndex={index || 0} />
       <div className="track-row-main">

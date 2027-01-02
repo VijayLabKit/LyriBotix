@@ -3,6 +3,7 @@ import {
   ChevronDown,
   Heart,
   ListPlus,
+  Loader2,
   Pause,
   Play,
   Plus,
@@ -31,6 +32,7 @@ export default function NowPlaying() {
   const {
     currentSong,
     isPlaying,
+    isLoading,
     currentTime,
     duration,
     shuffle,
@@ -62,7 +64,6 @@ export default function NowPlaying() {
   if (!nowPlayingOpen || !currentSong) return null;
 
   const artistName = currentSong.artist || "Unknown Artist";
-  const isYouTube = currentSong.source === "youtube" || currentSong.stream_type === "embed";
   const openArtist = () => {
     setLyricsOpen(false);
     setNowPlayingOpen(false);
@@ -116,18 +117,12 @@ export default function NowPlaying() {
         </div>
 
         <div className="now-playing-cover-wrap">
-          {isYouTube ? (
-            <div className="now-playing-yt-cover" aria-label="YouTube video plays in the video panel">
-              <span>YouTube video</span>
-            </div>
-          ) : (
-            <AlbumArt
-              image={currentSong.image || currentSong.image_url}
-              alt={currentSong.title}
-              size="100%"
-              radius="4px"
-            />
-          )}
+          <AlbumArt
+            image={currentSong.image || currentSong.image_url}
+            alt={currentSong.title}
+            size="100%"
+            radius="4px"
+          />
         </div>
 
         <div className="now-playing-meta">
@@ -139,10 +134,6 @@ export default function NowPlaying() {
           </div>
           {currentSong.mood && <MoodBadge mood={currentSong.mood} />}
         </div>
-        {isYouTube && (
-          <p className="yt-hint" role="note">Keep this screen open to play</p>
-        )}
-
         <div className="now-playing-actions">
           <button
             type="button"
@@ -182,8 +173,14 @@ export default function NowPlaying() {
             <button className="transport-btn" aria-label="Previous" onClick={previous}>
               <SkipBack size={22} fill="currentColor" />
             </button>
-            <button className="transport-play" aria-label={isPlaying ? "Pause" : "Play"} onClick={togglePlay}>
-              {isPlaying ? <Pause size={28} fill="currentColor" /> : <Play size={28} fill="currentColor" className="play-nudge" />}
+            <button className="transport-play" aria-label={isLoading ? "Loading" : isPlaying ? "Pause" : "Play"} onClick={togglePlay}>
+              {isLoading ? (
+                <Loader2 size={28} className="spin" aria-hidden="true" />
+              ) : isPlaying ? (
+                <Pause size={28} fill="currentColor" />
+              ) : (
+                <Play size={28} fill="currentColor" className="play-nudge" />
+              )}
             </button>
             <button className="transport-btn" aria-label="Next" onClick={next}>
               <SkipForward size={22} fill="currentColor" />

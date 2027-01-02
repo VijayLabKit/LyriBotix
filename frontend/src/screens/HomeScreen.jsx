@@ -5,8 +5,6 @@ import {
   ListMusic,
   Moon,
   Pencil,
-  Play,
-  PlayCircle,
   Trash2,
   Waves,
   Zap,
@@ -27,6 +25,7 @@ import { extractList, playlistCount, playlistCover } from "../utils/song";
 import AlbumArt from "../components/AlbumArt";
 import CompactTrackCard from "../components/CompactTrackCard";
 import TrackRow from "../components/TrackRow";
+import PlayStateIcon from "../components/PlayStateIcon";
 import TrackMenu from "../components/TrackMenu";
 import EditPlaylistDialog from "../components/EditPlaylistDialog";
 import { EmptyState, ErrorState, SkeletonRows, SkeletonTiles } from "../components/StateViews";
@@ -68,7 +67,7 @@ export default function HomeScreen() {
     isLiked,
     toggleLike,
   } = useApp();
-  const { playTrack } = usePlayer();
+  const { playTrack, togglePlay, currentSong } = usePlayer();
 
   const [newReleases, setNewReleases] = useState([]);
   const [newLoading, setNewLoading] = useState(true);
@@ -218,10 +217,14 @@ export default function HomeScreen() {
             <button
               type="button"
               className="btn btn-accent"
-              onClick={() => playTrack(featured, newReleases.length ? newReleases : [featured])}
+              onClick={() => {
+                const featuredActive = currentSong?.id && currentSong.id === featured.id;
+                if (featuredActive) togglePlay();
+                else playTrack(featured, newReleases.length ? newReleases : [featured]);
+              }}
             >
-              <Play size={16} fill="currentColor" />
-              Play Now
+              <PlayStateIcon song={featured} size={16} />
+              {currentSong?.id === featured.id ? "Play / Pause" : "Play Now"}
             </button>
             <button
               type="button"
@@ -253,14 +256,18 @@ export default function HomeScreen() {
             {newReleases.slice(0, 8).map((song, i) => (
               <article
                 key={song.id || i}
-                className="release-card"
+                className={`release-card${currentSong?.id === song.id ? " active" : ""}`}
                 role="button"
                 tabIndex={0}
-                onClick={() => playTrack(song, newReleases)}
+                onClick={() => {
+                  if (currentSong?.id === song.id) togglePlay();
+                  else playTrack(song, newReleases);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
-                    playTrack(song, newReleases);
+                    if (currentSong?.id === song.id) togglePlay();
+                    else playTrack(song, newReleases);
                   }
                 }}
               >
@@ -278,7 +285,7 @@ export default function HomeScreen() {
                   <p className="sub-title truncate">{song.artist || song.artist_name || "Unknown Artist"}</p>
                 </div>
                 <div className="release-foot">
-                  <PlayCircle size={18} className="release-play" aria-hidden="true" />
+                  <span className="release-play"><PlayStateIcon song={song} size={18} /></span>
                 </div>
               </article>
             ))}
@@ -323,9 +330,13 @@ export default function HomeScreen() {
                       <button
                         key={mix.mood}
                         type="button"
-                        className="mix-card"
+                        className={`mix-card${tracks[0]?.id && currentSong?.id === tracks[0].id ? " active" : ""}`}
                         aria-label={`Play ${mix.label} mix`}
-                        onClick={() => tracks.length && playTrack(tracks[0], tracks)}
+                        onClick={() => {
+                          if (!tracks.length) return;
+                          if (currentSong?.id === tracks[0].id) togglePlay();
+                          else playTrack(tracks[0], tracks);
+                        }}
                       >
                         <span className="mix-icon" aria-hidden="true">
                           <Icon size={20} strokeWidth={1.8} />
@@ -335,7 +346,7 @@ export default function HomeScreen() {
                           <span className="sub-title">{tracks.length} tracks</span>
                         </span>
                         <span className="mix-play" aria-hidden="true">
-                          <Play size={15} fill="currentColor" />
+                          <PlayStateIcon song={tracks[0]} size={15} />
                         </span>
                       </button>
                     );
@@ -409,9 +420,13 @@ export default function HomeScreen() {
                       className="playlist-play-btn"
                       aria-label={`Play ${pl.name}`}
                       disabled={!plSongs.length}
-                      onClick={() => plSongs.length && playTrack(plSongs[0], plSongs)}
+                      onClick={() => {
+                        if (!plSongs.length) return;
+                        if (currentSong?.id === plSongs[0].id) togglePlay();
+                        else playTrack(plSongs[0], plSongs);
+                      }}
                     >
-                      <Play size={15} fill="currentColor" />
+                      <PlayStateIcon song={plSongs[0]} size={15} />
                     </button>
                     <TrackMenu
                       label={`Options for ${pl.name}`}
@@ -482,10 +497,16 @@ export default function HomeScreen() {
             {recentlyPlayed.map((song, i) => (
               <button
                 key={song.id || i}
-                className="cover-card"
-                onClick={() => playTrack(song, recentlyPlayed)}
+                className={`cover-card${currentSong?.id === song.id ? " active" : ""}`}
+                onClick={() => {
+                  if (currentSong?.id === song.id) togglePlay();
+                  else playTrack(song, recentlyPlayed);
+                }}
               >
-                <AlbumArt image={song.image || song.image_url} size="100%" radius="8px" colorIndex={i} />
+                <span className="cover-art-wrap">
+                  <AlbumArt image={song.image || song.image_url} size="100%" radius="8px" colorIndex={i} />
+                  <span className="cover-play"><PlayStateIcon song={song} size={16} /></span>
+                </span>
                 <span className="row-title">{song.title}</span>
               </button>
             ))}

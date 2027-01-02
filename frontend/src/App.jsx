@@ -57,7 +57,6 @@ function ShellContent() {
   const { currentSong } = usePlayer();
   const { activePage, profileOpen, nowPlayingOpen } = useApp();
   const isChat = activePage === "chat" && !profileOpen;
-  const isYouTube = currentSong?.source === "youtube" || currentSong?.stream_type === "embed";
 
   return (
     <div className="app-shell">
@@ -74,11 +73,6 @@ function ShellContent() {
       <MiniPlayer />
       <DesktopPlayerBar />
       <NowPlaying />
-      <div
-        id="yt-dock-slot"
-        className={`yt-dock-slot${isYouTube ? " active" : ""}${nowPlayingOpen ? " in-now-playing" : ""}`}
-        aria-label="YouTube video player"
-      />
       <ToastStack />
       <ConfirmDialog />
       <AddToPlaylistSheet />

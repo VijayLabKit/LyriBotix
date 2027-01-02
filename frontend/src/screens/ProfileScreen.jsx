@@ -18,8 +18,9 @@ import { useApp } from "../hooks/useApp";
 import { userAvatar } from "../utils/song";
 import ImagePicker from "../components/ImagePicker";
 import UserAvatar from "../components/UserAvatar";
+import { LANGUAGES, toggleLanguage } from "../utils/languages";
 
-const EMPTY_FORM = { name: "", email: "", phone: "" };
+const EMPTY_FORM = { name: "", email: "", phone: "", preferred_languages: [] };
 
 function validateProfile(values) {
   const errors = {};
@@ -39,6 +40,10 @@ function validateProfile(values) {
     errors.phone = "Enter a valid phone number (digits, spaces, +, - or brackets).";
   }
 
+  if (!Array.isArray(values.preferred_languages) || values.preferred_languages.length === 0) {
+    errors.preferred_languages = "Choose at least one preferred language.";
+  }
+
   return errors;
 }
 
@@ -47,7 +52,6 @@ export default function ProfileScreen() {
     currentUser,
     updateProfile,
     logout,
-    confirm,
     toast,
     navigate,
     setProfileOpen,
@@ -82,6 +86,9 @@ export default function ProfileScreen() {
       name: currentUser?.name || currentUser?.username || "",
       email,
       phone,
+      preferred_languages: Array.isArray(currentUser?.preferred_languages)
+        ? currentUser.preferred_languages
+        : [],
     });
     setAvatar(userAvatar(currentUser) || "");
     setErrors({});
@@ -115,6 +122,7 @@ export default function ProfileScreen() {
         email: form.email.trim(),
         phone: form.phone.trim(),
         avatar_url: avatar.trim(),
+        preferred_languages: form.preferred_languages,
       });
       setEditing(false);
       toast(
@@ -129,13 +137,7 @@ export default function ProfileScreen() {
   };
 
   const handleLogout = async () => {
-    const ok = await confirm({
-      title: "Log out?",
-      message: "You will need to sign in again to access your playlists and library.",
-      confirmLabel: "Log out",
-      danger: true,
-    });
-    if (ok) logout();
+    await logout();
   };
 
   return (
@@ -297,6 +299,37 @@ export default function ProfileScreen() {
                   )}
                 </div>
 
+                <div className="form-field">
+                  <span className="form-label">Preferred languages</span>
+                  <div className="language-chips" role="group" aria-label="Preferred languages">
+                    {LANGUAGES.map((lang) => {
+                      const active = form.preferred_languages.includes(lang);
+                      return (
+                        <button
+                          key={lang}
+                          type="button"
+                          className={`language-chip${active ? " active" : ""}`}
+                          aria-pressed={active}
+                          disabled={saving}
+                          onClick={() =>
+                            setForm((prev) => ({
+                              ...prev,
+                              preferred_languages: toggleLanguage(prev.preferred_languages, lang),
+                            }))
+                          }
+                        >
+                          {lang}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {errors.preferred_languages ? (
+                    <span className="form-error" role="alert">{errors.preferred_languages}</span>
+                  ) : (
+                    <span className="form-hint">Home and search use these languages.</span>
+                  )}
+                </div>
+
                 <div className="form-actions">
                   <button
                     type="button"
@@ -333,6 +366,16 @@ export default function ProfileScreen() {
                   </dt>
                   <dd className={`account-value${phone ? "" : " empty"}`}>
                     {phone || "Not added yet"}
+                  </dd>
+                </div>
+                <div className="account-row">
+                  <dt className="account-label">
+                    <Library size={16} /> Languages
+                  </dt>
+                  <dd className="account-value">
+                    {Array.isArray(currentUser?.preferred_languages) && currentUser.preferred_languages.length
+                      ? currentUser.preferred_languages.join(", ")
+                      : "Not set yet"}
                   </dd>
                 </div>
               </dl>

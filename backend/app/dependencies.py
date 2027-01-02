@@ -64,6 +64,16 @@ async def get_current_user(
             detail="This account is suspended. Contact support.",
         )
 
+    # Tokens issued before logout carry an older token version.
+    token_version = int(payload.get("tv") or 0)
+    current_version = int(user.get("token_version") or 0)
+    if token_version != current_version:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Your session has ended. Please log in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     # Close inactive sessions and refresh activity at most once per minute.
     idle_minutes = settings.SESSION_IDLE_MINUTES
     if idle_minutes > 0:

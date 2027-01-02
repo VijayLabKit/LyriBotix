@@ -92,6 +92,12 @@ async def connect_db():
         # Search history: time-ordered per user
         await db.search_history.create_index([("user_id", 1), ("timestamp", -1)])
 
+        # Recent searches shown in the search page: one row per user + query
+        await db.recent_searches.create_index(
+            [("user_id", 1), ("query_key", 1)], unique=True
+        )
+        await db.recent_searches.create_index([("user_id", 1), ("updated_at", -1)])
+
         # Liked songs: one row per user + song
         await db.user_liked_songs.create_index(
             [("user_id", 1), ("song_id", 1)], unique=True
@@ -101,6 +107,18 @@ async def connect_db():
         await db.artist_profiles.create_index(
             [("user_id", 1), ("name_key", 1)], unique=True
         )
+        await db.search_rules.create_index([("kind", 1), ("query", 1)])
+
+        # Remove old YouTube cache and settings (section 31).
+        try:
+            await db.youtube_cache.drop()
+        except Exception:
+            pass
+        try:
+            await db.music_sources.delete_many({"name": {"$in": ["youtube", "jamendo", "audius"]}})
+            await db.provider_quota.delete_many({"_id": {"$regex": "^(youtube|jamendo|audius)"}})
+        except Exception:
+            pass
 
         logger.info("Database indexes created ✓ (%d collections indexed)", 12)
     except Exception as exc:

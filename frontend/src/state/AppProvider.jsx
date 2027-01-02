@@ -2,17 +2,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppContext } from "../hooks/useApp";
 import {
   addSongToPlaylist,
+  clearBrowserSession,
+  clearRecentSearches as apiClearRecentSearches,
   clearToken,
   createPlaylist as apiCreatePlaylist,
   deletePlaylist as apiDeletePlaylist,
+  deleteRecentSearch as apiDeleteRecentSearch,
   getArtistProfiles,
   getLikedSongs,
   getMe,
   getPlaylists,
+  getRecentSearches,
   getRecentlyPlayed,
   getToken,
   likeSongOnServer,
+  logoutOnServer,
   saveArtistProfileOnServer,
+  saveRecentSearch,
   setToken,
   trackExtendedInteraction,
   unlikeSongOnServer,
@@ -30,6 +36,7 @@ const LIKED_SONGS_KEY = "lyribotix_liked_songs";
 const LIKED_IDS_KEY = "lyribotix_liked_ids";
 const RECENT_PLAYED_KEY = "lyribotix_recently_played";
 const RECENT_SEARCHES_KEY = "lyribotix_recent_searches";
+const MAX_RECENT_SEARCHES = 10;
 const PLAYLIST_OVERRIDES_KEY = "lyribotix_playlist_overrides";
 const ARTIST_PROFILES_KEY = "lyribotix_artist_profiles";
 const SESSION_IDLE_MS = 30 * 60 * 1000;
@@ -157,6 +164,7 @@ export default function AppProvider({ children }) {
     (readJSON(RECENT_SEARCHES_KEY, []) || [])
       .map((item) => (typeof item === "string" ? { query: item, image: null } : item))
       .filter((item) => item?.query)
+      .slice(0, MAX_RECENT_SEARCHES)
   );
 
   const [toasts, setToasts] = useState([]);
@@ -310,6 +318,22 @@ export default function AppProvider({ children }) {
       }
     })();
 
+    // Recent searches live in the database so they follow the user.
+    (async () => {
+      try {
+        const remote = await getRecentSearches();
+        if (!active) return;
+        const list = (Array.isArray(remote) ? remote : [])
+          .map((item) => (typeof item === "string" ? { query: item, image: null } : item))
+          .filter((item) => item?.query)
+          .slice(0, MAX_RECENT_SEARCHES);
+        setRecentSearches(list);
+        writeJSON(RECENT_SEARCHES_KEY, list);
+      } catch {
+        // keep local cache until the server is reachable
+      }
+    })();
+
     (async () => {
       try {
         const remote = await getArtistProfiles();
@@ -339,11 +363,18 @@ export default function AppProvider({ children }) {
   }, [isAuthed]);
 
   const onAuth = useCallback((data) => {
+    // Never show data cached from a previous account.
+    clearBrowserSession();
     if (data?.access_token) setToken(data.access_token);
     if (data?.user) {
       setCurrentUser(data.user);
       writeJSON("lyribotix_user", data.user);
     }
+    setPlaylists([]);
+    setLikedSongs([]);
+    setRecentlyPlayed([]);
+    setRecentSearches([]);
+    setArtistProfiles({});
     setIsAuthed(true);
     setBooting(false);
     try {
@@ -372,6 +403,9 @@ export default function AppProvider({ children }) {
         ...(patch.avatar_url !== undefined
           ? { avatar_url: String(patch.avatar_url || "").trim() }
           : {}),
+        ...(Array.isArray(patch.preferred_languages)
+          ? { preferred_languages: patch.preferred_languages }
+          : {}),
       };
       let merged = { ...(currentUser || {}), ...clean };
       let synced = false;
@@ -398,26 +432,11 @@ export default function AppProvider({ children }) {
     [currentUser]
   );
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    const token = getToken();
+    // Clear the browser first so the UI leaves signed-in pages at once.
     clearToken();
-    try {
-      sessionStorage.clear();
-    } catch {
-      // ignore
-    }
-    for (const key of [
-      LIKED_SONGS_KEY,
-      LIKED_IDS_KEY,
-      RECENT_PLAYED_KEY,
-      RECENT_SEARCHES_KEY,
-      ARTIST_PROFILES_KEY,
-    ]) {
-      try {
-        localStorage.removeItem(key);
-      } catch {
-        // ignore
-      }
-    }
+    clearBrowserSession();
     setCurrentUser(null);
     setIsAuthed(false);
     try {
@@ -441,6 +460,12 @@ export default function AppProvider({ children }) {
     setRecentlyPlayed([]);
     setRecentSearches([]);
     setArtistProfiles({});
+    // Invalidate the session on the server. Local logout already succeeded.
+    try {
+      await logoutOnServer(token);
+    } catch {
+      // Ignore network errors.
+    }
   }, []);
 
   // Redirect to login when the session has no user activity for 30 minutes.
@@ -702,24 +727,37 @@ export default function AppProvider({ children }) {
     [likedSongs, toast]
   );
 
-  const addRecentSearch = useCallback((query, image = null) => {
-    const q = (query || "").trim();
+  const normalizeRecentList = (items) =>
+    (Array.isArray(items) ? items : [])
+      .map((item) => (typeof item === "string" ? { query: item, image: null } : item))
+      .filter((item) => item?.query)
+      .slice(0, MAX_RECENT_SEARCHES);
+
+  const addRecentSearch = useCallback(async (query, image = null) => {
+    const q = (query || "").trim().replace(/\s+/g, " ");
     if (!q) return;
     setRecentSearches((prev) => {
       const next = [
         { query: q, image },
-        ...prev
-          .filter((item) => {
-            const name = typeof item === "string" ? item : item?.query;
-            return (name || "").toLowerCase() !== q.toLowerCase();
-          }),
-      ].slice(0, 12);
+        ...prev.filter(
+          (item) =>
+            String(typeof item === "string" ? item : item?.query || "").toLowerCase() !==
+            q.toLowerCase()
+        ),
+      ].slice(0, MAX_RECENT_SEARCHES);
       writeJSON(RECENT_SEARCHES_KEY, next);
       return next;
     });
+    try {
+      const list = normalizeRecentList(await saveRecentSearch(q, image));
+      setRecentSearches(list);
+      writeJSON(RECENT_SEARCHES_KEY, list);
+    } catch {
+      // Keep the local copy when the server is unreachable.
+    }
   }, []);
 
-  const removeRecentSearch = useCallback((query) => {
+  const removeRecentSearch = useCallback(async (query) => {
     setRecentSearches((prev) => {
       const next = prev.filter((item) => {
         const name = typeof item === "string" ? item : item?.query;
@@ -728,6 +766,23 @@ export default function AppProvider({ children }) {
       writeJSON(RECENT_SEARCHES_KEY, next);
       return next;
     });
+    try {
+      const list = normalizeRecentList(await apiDeleteRecentSearch(query));
+      setRecentSearches(list);
+      writeJSON(RECENT_SEARCHES_KEY, list);
+    } catch {
+      // The item is already hidden locally.
+    }
+  }, []);
+
+  const clearRecentSearches = useCallback(async () => {
+    setRecentSearches([]);
+    writeJSON(RECENT_SEARCHES_KEY, []);
+    try {
+      await apiClearRecentSearches();
+    } catch {
+      // Local list is already cleared.
+    }
   }, []);
 
   const createPlaylist = useCallback(
@@ -899,6 +954,7 @@ export default function AppProvider({ children }) {
       recentSearches,
       addRecentSearch,
       removeRecentSearch,
+      clearRecentSearches,
       toasts,
       toast,
       confirm,
@@ -941,6 +997,7 @@ export default function AppProvider({ children }) {
       recentSearches,
       addRecentSearch,
       removeRecentSearch,
+      clearRecentSearches,
       toasts,
       toast,
       confirm,

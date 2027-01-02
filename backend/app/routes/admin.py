@@ -20,9 +20,14 @@ from app.schemas.schemas import (
     AdminUserOut,
     AdminUsersResponse,
     MusicSourceToggleRequest,
+    SearchRuleRequest,
+    SongMetadataUpdateRequest,
 )
 from app.services.auth_service import is_admin_email
+from app.services.metadata_service import list_song_metadata, save_song_metadata
 from app.services.music_service import list_sources, set_source_enabled
+from app.services.search_rules import list_rules, serialize_rule
+from app.utils.helpers import new_id
 
 router = APIRouter()
 settings = get_settings()
@@ -125,6 +130,85 @@ async def admin_toggle_music_source(
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="Unknown music source.")
     return {"sources": await list_sources()}
+
+
+@router.get("/song-metadata")
+async def admin_song_metadata(
+    query: str = Query("", max_length=120),
+    limit: int = Query(50, ge=1, le=200),
+    _admin=Depends(get_admin_user),
+):
+    """List cached song mood/tempo/language tags for admin review."""
+    return {"items": await list_song_metadata(query=query, limit=limit)}
+
+
+@router.put("/song-metadata")
+async def admin_update_song_metadata(
+    payload: SongMetadataUpdateRequest,
+    _admin=Depends(get_admin_user),
+):
+    """Correct a song's mood, tempo, language or genre."""
+    item = await save_song_metadata(
+        payload.title,
+        payload.artist or "",
+        mood=payload.mood,
+        tempo=payload.tempo,
+        language=payload.language,
+        genre=payload.genre,
+    )
+    return {"item": item}
+
+
+@router.get("/search-rules")
+async def admin_search_rules(
+    db=Depends(get_db),
+    _admin=Depends(get_admin_user),
+):
+    """List pinned results and blocked tracks or labels."""
+    return {"items": await list_rules()}
+
+
+@router.post("/search-rules")
+async def admin_create_search_rule(
+    payload: SearchRuleRequest,
+    db=Depends(get_db),
+    _admin=Depends(get_admin_user),
+):
+    from fastapi import HTTPException
+
+    if payload.kind == "pin" and not ((payload.query or "").strip() and ((payload.song_id or "").strip() or (payload.title or "").strip())):
+        raise HTTPException(status_code=422, detail="A pin needs a query and a song id or title.")
+    if payload.kind == "block_track" and not ((payload.song_id or "").strip() or (payload.title or "").strip()):
+        raise HTTPException(status_code=422, detail="A track block needs a song id or title.")
+    if payload.kind == "block_label" and not (payload.label or "").strip():
+        raise HTTPException(status_code=422, detail="A label block needs a label name.")
+    doc = {
+        "_id": new_id(),
+        "kind": payload.kind,
+        "query": (payload.query or "").strip(),
+        "song_id": (payload.song_id or "").strip(),
+        "title": (payload.title or "").strip(),
+        "artist": (payload.artist or "").strip(),
+        "label": (payload.label or "").strip(),
+        "note": (payload.note or "").strip(),
+        "created_at": datetime.now(timezone.utc),
+    }
+    await db.search_rules.insert_one(doc)
+    return {"item": serialize_rule(doc)}
+
+
+@router.delete("/search-rules/{rule_id}")
+async def admin_delete_search_rule(
+    rule_id: str,
+    db=Depends(get_db),
+    _admin=Depends(get_admin_user),
+):
+    from fastapi import HTTPException
+
+    result = await db.search_rules.delete_one({"_id": rule_id})
+    if not result.deleted_count:
+        raise HTTPException(status_code=404, detail="Rule not found.")
+    return {"status": "deleted"}
 
 
 @router.get("/overview", response_model=AdminOverview)

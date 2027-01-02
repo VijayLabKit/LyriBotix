@@ -37,6 +37,7 @@ from ml.taste_engine import (
     get_taste_profile_v2,
     save_taste_snapshot,
 )
+from app.services.mood_queue import build_mood_queue
 
 logger = logging.getLogger("lyribotix.ml")
 router = APIRouter()
@@ -385,14 +386,20 @@ async def queue_recommendations(
     seed = _seed_from_query(
         seed_id, seed_title, seed_artist, seed_genre,
         seed_language, seed_mood, seed_album, seed_year,
-    )
+    ) or {}
     excluded = [item.strip() for item in (exclude_ids or "").split(",") if item.strip()]
-    return await recommend_for_user(
+    result = await build_mood_queue(
         str(current_user["_id"]),
-        limit=limit,
         seed_song=seed,
+        limit=limit,
         exclude_ids=excluded,
     )
+    # Keep the old list shape for existing clients while adding the mood.
+    return {
+        "songs": result.get("songs", []),
+        "session_mood": result.get("session_mood"),
+        "profile": result.get("profile", {}),
+    }
 
 
 @router.get("/because-you-listened")

@@ -27,6 +27,31 @@ export function clearToken() {
   localStorage.removeItem("lyribotix_user");
 }
 
+// Remove every cached user value, session value and readable cookie.
+export function clearBrowserSession() {
+  try {
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith("lyribotix_"))
+      .forEach((key) => localStorage.removeItem(key));
+  } catch {
+    // Storage may be unavailable.
+  }
+  try {
+    sessionStorage.clear();
+  } catch {
+    // Storage may be unavailable.
+  }
+  try {
+    document.cookie.split(";").forEach((part) => {
+      const name = part.split("=")[0]?.trim();
+      if (!name) return;
+      document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+    });
+  } catch {
+    // Cookies may be unavailable.
+  }
+}
+
 // ── Core request helper ───────────────────────────────────────────────────────
 
 async function apiRequest(path, options = {}) {
@@ -67,7 +92,7 @@ async function apiRequest(path, options = {}) {
       `Request failed with status ${response.status}`;
 
     if (response.status === 401 && !isAuthCall && token) {
-      clearToken();
+      clearBrowserSession();
       window.location.reload();
       throw new Error("Authentication expired. Please log in again.");
     }
@@ -81,10 +106,15 @@ async function apiRequest(path, options = {}) {
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
 
-export async function signup(name, email, password) {
+export async function signup(name, email, password, preferredLanguages = []) {
   const data = await apiRequest("/auth/signup", {
     method: "POST",
-    body: JSON.stringify({ name, email, password }),
+    body: JSON.stringify({
+      name,
+      email,
+      password,
+      preferred_languages: Array.isArray(preferredLanguages) ? preferredLanguages : [],
+    }),
   });
   setToken(data.access_token);
   return data;
@@ -101,6 +131,55 @@ export async function login(email, password) {
 
 export async function getMe() {
   return apiRequest("/auth/me");
+}
+
+// Invalidate the server session. Never throws: logout must work offline too.
+export async function logoutOnServer(token = getToken()) {
+  if (!token) return;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    await fetch(`${API_BASE_URL}/auth/logout`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    });
+  } catch {
+    // Local logout already happened.
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ── Recent & trending searches ───────────────────────────────────────────────
+export async function getRecentSearches() {
+  const data = await apiRequest("/search/recent");
+  return Array.isArray(data?.items) ? data.items : [];
+}
+
+export async function saveRecentSearch(query, image = null) {
+  const data = await apiRequest("/search/recent", {
+    method: "POST",
+    body: JSON.stringify({ query, image }),
+  });
+  return Array.isArray(data?.items) ? data.items : [];
+}
+
+export async function deleteRecentSearch(query) {
+  const data = await apiRequest(`/search/recent?q=${encodeURIComponent(query)}`, {
+    method: "DELETE",
+  });
+  return Array.isArray(data?.items) ? data.items : [];
+}
+
+export async function clearRecentSearches() {
+  await apiRequest("/search/recent/all", { method: "DELETE" });
+  return [];
+}
+
+export async function getTrendingSearches() {
+  const data = await apiRequest("/search/trending");
+  return Array.isArray(data?.items) ? data.items : [];
 }
 
 export async function updateMe(payload) {
@@ -422,5 +501,34 @@ export async function setAdminMusicSource(name, enabled) {
   return apiRequest(`/admin/music-sources/${encodeURIComponent(name)}`, {
     method: "PUT",
     body: JSON.stringify({ enabled: Boolean(enabled) }),
+  });
+}
+
+export async function getAdminSongMetadata(query = "") {
+  const suffix = query ? `?query=${encodeURIComponent(query)}` : "";
+  return apiRequest(`/admin/song-metadata${suffix}`);
+}
+
+export async function setAdminSongMetadata(payload) {
+  return apiRequest("/admin/song-metadata", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getAdminSearchRules() {
+  return apiRequest("/admin/search-rules");
+}
+
+export async function createAdminSearchRule(payload) {
+  return apiRequest("/admin/search-rules", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteAdminSearchRule(ruleId) {
+  return apiRequest(`/admin/search-rules/${encodeURIComponent(ruleId)}`, {
+    method: "DELETE",
   });
 }

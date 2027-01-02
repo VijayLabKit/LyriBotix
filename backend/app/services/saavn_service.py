@@ -33,6 +33,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, modes
 from cryptography.hazmat.primitives import padding
 
 from app.config import get_settings
+from app.services.song_tags import ensure_song_tags
 
 logger = logging.getLogger("lyribotix.saavn")
 settings = get_settings()
@@ -76,6 +77,8 @@ MOOD_TO_SAAVN_TAGS: Dict[str, List[str]] = {
     "motivated": ["Motivational Hindi Songs", "Desi Rock Hits", "Josh Bollywood Hits", "Gym Punjabi Hits", "Target Bollywood"],
     "angry":     ["Desi Hip Hop Underground", "Intense Punjabi Beats", "Hard Rock Hindi", "Emiway Bantai", "DIVINE Rap"],
     "relaxed":   ["Bollywood Unplugged", "Prateek Kuhad Chill", "Anuv Jain", "Ghazal Relaxing Hits", "Hindi Acoustic Lounge"],
+    "party":     ["Party Hindi Hits", "Bollywood Party Songs", "Punjabi Party Hits", "Club Dance Hits", "Bhangra Party"],
+    "devotional": ["Devotional Bhajan", "Hindi Bhakti Songs", "Aarti Bhajan", "Krishna Bhajan", "Shiv Bhajan"],
     "popular":   ["Trending Hindi Hits", "Top 50 Bollywood", "Latest Punjabi Hits", "Top Indian Hits"],
 }
 
@@ -92,6 +95,8 @@ MOOD_TO_GENRE: Dict[str, str] = {
     "motivated": "Motivational / Pop",
     "angry":     "Hip Hop / Rock",
     "relaxed":   "Indie / Ghazal",
+    "party":     "Party / Dance",
+    "devotional": "Devotional",
     "popular":   "Top Charts",
 }
 
@@ -203,6 +208,114 @@ def _singer_names(item: Dict, more_info: Dict) -> str:
     return str(raw).strip() or "JioSaavn Artist"
 
 
+OFFICIAL_LABEL_HINTS = (
+    "t-series", "tips", "saregama", "sony", "zee music", "universal",
+    "warner", "times music", "speed records", "aditya music", "lahari",
+    "eros", "yrf", "yash raj", "dharma", "white hill", "desi music factory",
+    "shemaroo", "republic", "sun nxt", "think music", "divo", "saga music",
+    "sri devi", "super cassettes", "pen audio", "dhrun", "wave music",
+    "goldmines", "vip records", "jjust music", "blive", "ishtar",
+)
+COMPILATION_WORDS = (
+    "hits", "top 50", "top 100", "best of", "best", "collection", "anthems",
+    "swag", "mashup", "party", "sad songs", "romantic hits", "bollywood",
+    "punjabi", "bhojpuri", "jukebox", "playlist", "chart", "trending",
+    "hunk", "vol.", "volume", "all time", "golden", "superhit", "cover",
+)
+VARIANT_KINDS = {
+    "cover": ("cover", "covered by", "acoustic cover"),
+    "remix": ("remix", "remixed", "mix by", "dj mix", "club mix", "trap mix", "mix"),
+    "mashup": ("mashup", "mash up"),
+    "karaoke": ("karaoke", "sing along"),
+    "ringtone": ("ringtone", "ring tone", "ringtones"),
+    "slowed": ("slowed", "slowed down", "reverb", "reverbed", "nightcore"),
+    "lofi": ("lofi", "lo-fi", "lo fi"),
+    "instrumental": ("instrumental", "karaoke version", "flute version"),
+    "version": ("version", "edit", "flip", "reprise", "female version", "male version", "duet"),
+    "live": ("live", "concert", "unplugged"),
+    "dj": (" dj", "dj ", "dj"),
+    "unofficial": (
+        "full song", "full video", "lyrical", "audio song", "audiosong",
+        "official music video", "with lyrics", "top 15", "top 10", "top 20",
+        "top 5", "jukebox", "playlist",
+    ),
+}
+
+
+def _is_official_label(label: Any) -> bool:
+    low = _clean_html(label).lower()
+    if not low:
+        return False
+    if "independent" in low or "self" in low or "youtube" in low:
+        return False
+    return any(hint in low for hint in OFFICIAL_LABEL_HINTS)
+
+
+def _is_compilation_album(album: Any) -> bool:
+    low = _clean_html(album).lower()
+    if not low:
+        return False
+    return any(re.search(rf"(^|[^a-z]){re.escape(word)}([^a-z]|$)", low) for word in COMPILATION_WORDS)
+
+
+def _variant_kind_for(title: Any, album: Any = "") -> str:
+    raw_title = _plain_text(title)
+    if "___" in raw_title or "audiosong" in raw_title or "_full_song_" in raw_title:
+        return "unofficial"
+    text = f" {raw_title} {_plain_text(album)} "
+    for kind, words in VARIANT_KINDS.items():
+        if kind == "dj":
+            if re.search(r"\bdj\b", text):
+                return kind
+            continue
+        if any(re.search(rf"\b{re.escape(word)}\b", text) for word in words):
+            return kind
+    return ""
+
+
+def _original_score_for(song: Dict[str, Any]) -> float:
+    score = 0.0
+    if song.get("is_official"):
+        score += 2.0
+    album = song.get("album") or ""
+    if album and not _is_compilation_album(album):
+        score += 2.0
+        if song.get("film"):
+            score += 1.0
+    if song.get("is_variant"):
+        score -= 4.0
+    return score
+
+
+def _requested_variants(query: str) -> set[str]:
+    raw = _plain_text(query)
+    found = set()
+    for kind, words in VARIANT_KINDS.items():
+        if kind == "dj":
+            if re.search(r"\bdj\b", raw):
+                found.add(kind)
+            continue
+        if any(re.search(rf"\b{re.escape(word)}\b", raw) for word in words):
+            found.add(kind)
+    if any(word in raw for word in ("cover", "remix", "mashup", "karaoke", "ringtone", "slowed", "reverb")):
+        found.add("variant")
+    return found
+
+
+def _song_source_rank(song: Dict[str, Any], query: str) -> tuple:
+    kind = str(song.get("variant_kind") or "")
+    requested = _requested_variants(query)
+    penalized = bool(song.get("is_variant")) and not (
+        kind in requested or "variant" in requested or not requested and kind == "version" and False
+    )
+    return (
+        1 if not penalized else 0,
+        int(round(_original_score_for(song) * 10)),
+        int(song.get("popularity") or 0),
+        int(song.get("user_plays") or 0),
+    )
+
+
 def _normalize_track(
     item: Dict,
     mood: str = "",
@@ -240,6 +353,10 @@ def _normalize_track(
             if a.strip()
         ]
     film = _extract_film(title) or (album or None)
+    label = _clean_html(
+        more_meta.get("label") or item.get("label") or more_meta.get("copyright_text") or ""
+    )
+    variant_kind = _variant_kind_for(title, album)
 
     # Duration
     duration_val = item.get("duration", 0)
@@ -282,7 +399,7 @@ def _normalize_track(
         else:
             recommendation_reason = f"Top track from {language} catalog."
 
-    return {
+    song = {
         "id": track_id,
         "title": title,
         "artist": artist,
@@ -310,10 +427,16 @@ def _normalize_track(
         "image": image_url,
         "image_url": image_url,
         "external_url": external_url,
+        "label": label or None,
+        "is_official": _is_official_label(label),
+        "is_variant": bool(variant_kind),
+        "variant_kind": variant_kind or None,
+        "user_plays": 0,
         "popularity": int(item.get("play_count", 500) or 500),
         "score": 0.0,
         "recommendation_reason": recommendation_reason,
     }
+    return ensure_song_tags(song, default_language=language)
 
 
 # ── Public Service API ─────────────────────────────────────────────────────────
@@ -336,6 +459,7 @@ HINGLISH_VARIANTS = {
     "kyun": "kyun", "kyu": "kyun", "kyon": "kyun",
     "mohabbat": "mohabbat", "mohbat": "mohabbat", "mohbbat": "mohabbat",
     "deewana": "diwana", "dewana": "diwana", "diwana": "diwana",
+    "mazaa": "maza", "mazza": "maza", "maja": "maza", "mazha": "maza", "maza": "maza",
     "zindgi": "zindagi", "zindagee": "zindagi", "zindagi": "zindagi",
     "pehle": "pehle", "pahle": "pehle", "pehlee": "pehle",
     "kabhi": "kabhi", "kbhi": "kabhi", "kabhee": "kabhi",
@@ -457,8 +581,9 @@ def _search_relevance(song: Dict[str, Any], query: str) -> float:
 
 
 async def _fetch_search_pages(query: str, limit: int) -> List[Dict[str, Any]]:
-    per_page = min(max(limit, 10), 50)
-    page_count = min(6, max(1, (min(limit, 240) + 39) // 40))
+    per_page = min(max(limit, 30), 50)
+    needed = max(1, (min(max(limit, 30), 240) + per_page - 1) // per_page)
+    page_count = min(6, max(3, needed))
     requests = [
         _saavn_get({
             "__call": "search.getResults",
@@ -699,12 +824,22 @@ def _query_variants(query: str) -> List[str]:
     tokens = _canonical_tokens(raw)
     content = [t for t in _dedupe_tokens(tokens) if t not in FILLER_WORDS]
     reduced = " ".join(content)
+    compact = "".join(tokens)
+    candidates: List[str] = [raw, canon]
+    # A repeated single word such as "lele" is also searched as "le le".
+    if len(tokens) == 1 and len(compact) >= 4 and len(compact) % 2 == 0:
+        half = compact[: len(compact) // 2]
+        if half == compact[len(compact) // 2:]:
+            candidates.append(f"{half} {half}")
+    if " " in raw and compact:
+        candidates.append(compact)
+    candidates.append(reduced)
     variants: List[str] = []
-    for item in (raw, canon, reduced):
+    for item in candidates:
         item = re.sub(r"\s+", " ", item).strip()
         if item and item.lower() not in {v.lower() for v in variants}:
             variants.append(item)
-    return variants[:3] or ([raw] if raw else [])
+    return variants[:4] or ([raw] if raw else [])
 
 
 def _is_contiguous_phrase(needle: List[str], haystack: List[str]) -> bool:
@@ -778,10 +913,26 @@ def _score_song_match(
     base_tokens = _canonical_tokens(_base_title_key(song.get("title")))
     base_norm = " ".join(base_tokens)
     q_compact = "".join(q_tokens)
-
-    if q_norm and (q_norm == title_norm or q_compact == "".join(title_tokens)):
+    title_compact = "".join(title_tokens)
+    base_compact = "".join(base_tokens)
+    repeated_half = ""
+    if len(q_tokens) == 1 and len(q_compact) >= 4 and len(q_compact) % 2 == 0:
+        half = q_compact[: len(q_compact) // 2]
+        if half == q_compact[len(q_compact) // 2:]:
+            repeated_half = half
+    if repeated_half and title_tokens[:2] == [repeated_half, repeated_half]:
         return (3, 1.0)
-    if q_norm and (q_norm == base_norm or q_compact == "".join(base_tokens)):
+    same_compact = q_compact == title_compact and not (
+        repeated_half and len(title_tokens) == 1 and title_tokens[0] == q_compact
+    )
+
+    if q_norm and (q_norm == title_norm or same_compact):
+        return (3, 1.0)
+    if q_compact and title_compact and len(q_compact) >= 4 and title_compact.startswith(q_compact):
+        if repeated_half and len(title_tokens) == 1 and title_tokens[0] == q_compact:
+            return (2, 0.9)
+        return (3, 0.96)
+    if q_norm and (q_norm == base_norm or q_compact == base_compact):
         raw_title = html.unescape(str(song.get("title") or "")).lower()
         has_variant = any(
             re.search(rf"\b{re.escape(word)}\b", raw_title)
@@ -834,7 +985,7 @@ def _score_song_match(
         return (1, round(lyric_score, 4))
 
     if q_norm and base_tokens:
-        ratio = difflib.SequenceMatcher(None, q_compact, "".join(base_tokens)).ratio()
+        ratio = difflib.SequenceMatcher(None, q_compact, base_compact).ratio()
         shared = set(q_content) & set(base_tokens)
         overlap = len(shared) / max(1, len(set(q_content))) if q_content else 0.0
         score = max(ratio, overlap)
@@ -863,7 +1014,7 @@ async def _search_core(
         songs_legacy.sort(
             key=lambda s: (
                 _search_relevance(s, query),
-                int(s.get("popularity") or 0),
+                _song_source_rank(s, query),
             ),
             reverse=True,
         )
@@ -969,15 +1120,30 @@ async def _search_core(
         1 for song in songs
         if any(_name_matches(query, artist) for artist in _song_artist_names(song))
     )
-    intent = "title"
+    q_compact = "".join(q_tokens)
+    title_hits = 0
+    for song in songs:
+        title_tokens = _canonical_tokens(song.get("title"))
+        title_compact = "".join(title_tokens)
+        if not title_tokens:
+            continue
+        if (
+            (q_norm and " ".join(title_tokens) == q_norm)
+            or (q_compact and title_compact == q_compact)
+            or (len(q_compact) >= 4 and title_compact.startswith(q_compact))
+            or (q_content and _is_contiguous_phrase(q_content, title_tokens))
+        ):
+            title_hits += 1
     matched_artist: Optional[str] = None
-    if actor_hits >= 1 and (artist_entity is None or actor_hits > artist_hits):
+    if actor_hits >= 1 and title_hits == 0 and (artist_entity is None or actor_hits > artist_hits):
         intent = "actor"
-    elif artist_entity is not None or (
-        artist_hits >= 2 and artist_hits >= max(2, len(songs) // 3)
+    elif (artist_entity is not None and title_hits == 0) or (
+        artist_hits >= 2 and title_hits == 0 and artist_hits >= max(2, len(songs) // 3)
     ):
         intent = "artist"
         matched_artist = (artist_entity or {}).get("name") or query
+    else:
+        intent = "title"
 
     ranked: List[Dict[str, Any]] = []
     if intent == "actor":
@@ -1002,7 +1168,7 @@ async def _search_core(
             if actors_match or artists_match or album_match:
                 filtered.append(song)
         filtered.sort(
-            key=lambda s: (_taste_bonus(s, taste), int(s.get("popularity") or 0)),
+            key=lambda s: (_song_source_rank(s, query), _taste_bonus(s, taste)),
             reverse=True,
         )
         grouped: List[Dict[str, Any]] = []
@@ -1043,7 +1209,7 @@ async def _search_core(
             if any(_name_matches(matched_artist or query, name) for name in names):
                 filtered.append(song)
         filtered.sort(
-            key=lambda s: (_taste_bonus(s, taste), int(s.get("popularity") or 0)),
+            key=lambda s: (_song_source_rank(s, query), _taste_bonus(s, taste)),
             reverse=True,
         )
         grouped = []
@@ -1093,12 +1259,12 @@ async def _search_core(
                 continue
             tier, rel = match
             scored.append(
-                (tier, rel, _taste_bonus(song, taste), int(song.get("popularity") or 0), song)
+                (tier, rel, _song_source_rank(song, query), song)
             )
-        scored.sort(key=lambda item: item[:4], reverse=True)
+        scored.sort(key=lambda item: item[:3], reverse=True)
         deduped: List[Dict[str, Any]] = []
         seen_titles = set()
-        for _tier, _rel, _taste, _pop, song in scored:
+        for _tier, _rel, _source_rank, song in scored:
             key = _base_title_key(song.get("title"))
             if key and key in seen_titles:
                 continue
@@ -1205,7 +1371,7 @@ def _group_search_response(
     return {
         "query": query,
         "top_result": top,
-        "songs": ranked[1:] if ranked else [],
+        "songs": ranked if ranked else [],
         "artists": _build_artist_cards(ranked, artist_entity),
         "albums": _build_album_cards(ranked),
         "total": len(ranked),

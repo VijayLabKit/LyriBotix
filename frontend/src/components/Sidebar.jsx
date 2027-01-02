@@ -14,19 +14,13 @@ const NAV = [
 const LIBRARY_PAGES = new Set(["library", "liked", "playlists", "playlist", "artist"]);
 
 export default function Sidebar() {
-  const { activePage, profileOpen, navigate, logout, confirm, setProfileOpen, currentUser } = useApp();
+  const { activePage, profileOpen, navigate, logout, setProfileOpen, currentUser } = useApp();
   const navItems = currentUser?.is_admin
     ? [...NAV, { id: "admin", label: "Admin", icon: Shield }]
     : NAV;
 
   const handleLogout = async () => {
-    const ok = await confirm({
-      title: "Log out?",
-      message: "You will need to sign in again to access your playlists and library.",
-      confirmLabel: "Log out",
-      danger: true,
-    });
-    if (ok) logout();
+    await logout();
   };
 
   return (

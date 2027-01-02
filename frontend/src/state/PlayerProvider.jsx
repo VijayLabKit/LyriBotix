@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PlayerContext } from "../hooks/usePlayer";
-import { getMusicRecommendations, getQueueRecommendations, getTrack, logMusicEvent } from "../api";
+import { getMusicRecommendations, getQueueRecommendations, getToken, getTrack, logMusicEvent } from "../api";
 import { extractList } from "../utils/song";
 import {
   addToManualQueue,
@@ -15,48 +15,14 @@ import {
 } from "../utils/queue";
 
 
-let ytApiPromise = null;
-function loadYouTubeApi() {
-  if (typeof window === "undefined") return Promise.reject(new Error("No window"));
-  if (window.YT && typeof window.YT.Player === "function") return Promise.resolve(window.YT);
-  if (!ytApiPromise) {
-    ytApiPromise = new Promise((resolve, reject) => {
-      const previous = window.onYouTubeIframeAPIReady;
-      window.onYouTubeIframeAPIReady = () => {
-        if (typeof previous === "function") {
-          try { previous(); } catch { /* ignore */ }
-        }
-        resolve(window.YT);
-      };
-      const tag = document.createElement("script");
-      tag.src = "https://www.youtube.com/iframe_api";
-      tag.async = true;
-      tag.onerror = () => reject(new Error("Could not load the YouTube player."));
-      document.head.appendChild(tag);
-    });
-  }
-  return ytApiPromise;
-}
-
-function getYouTubeVideoId(song) {
-  if (!song) return "";
-  if (song.video_id) return String(song.video_id);
-  const embed = String(song.embed_url || "");
-  const fromEmbed = embed.match(/\/embed\/([A-Za-z0-9_-]{6,})/);
-  if (fromEmbed) return fromEmbed[1];
-  const id = String(song.id || "");
-  if (id.startsWith("youtube:")) return id.slice(8);
-  return "";
-}
-
 const PLAYBACK_STORAGE_KEY = "lyribotix_playback_state";
+
+function sessionMoodOf(song) {
+  return String(song?.mood_tag || song?.mood || "calm").trim().toLowerCase() || "calm";
+}
 
 function getSrc(song) {
   return song?.audio_url || song?.preview_url || song?.audio || "";
-}
-
-function isYouTubeSong(song) {
-  return song?.source === "youtube";
 }
 
 function playbackStorageKey() {
@@ -76,6 +42,21 @@ function loadSavedPlayback() {
     if (!raw) return null;
     const data = JSON.parse(raw);
     if (!data?.song || !trackId(data.song)) return null;
+    const removedSources = new Set(["youtube", "jamendo", "audius"]);
+    if (removedSources.has(data.song.source) || data.song.stream_type === "embed") {
+      localStorage.removeItem(playbackStorageKey());
+      return null;
+    }
+    for (const key of ["queue", "manualQueue", "history"]) {
+      if (Array.isArray(data[key])) {
+        data[key] = data[key].filter(
+          (item) =>
+            item &&
+            !removedSources.has(item.source) &&
+            item.stream_type !== "embed"
+        );
+      }
+    }
     return data;
   } catch {
     return null;
@@ -87,6 +68,7 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
   const [initialPlayback] = useState(loadSavedPlayback);
   const [currentSong, setCurrentSong] = useState(() => initialPlayback?.song || null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
   const [queue, setQueue] = useState(() =>
     Array.isArray(initialPlayback?.queue) ? initialPlayback.queue : []
   );
@@ -114,6 +96,7 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
   const shuffleRef = useRef(Boolean(initialPlayback?.shuffle));
   const repeatRef = useRef(initialPlayback?.repeat || "off");
   const searchQueueRef = useRef(false);
+  const sessionMoodRef = useRef(sessionMoodOf(initialPlayback?.song));
   const completedRef = useRef(false);
   const pendingSeekRef = useRef(Math.max(0, Number(initialPlayback?.currentTime) || 0));
   const restoringRef = useRef(Boolean(initialPlayback?.song));
@@ -130,10 +113,6 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
   const suppressPauseRef = useRef(false);
   const startedSongRef = useRef(null);
   const audioEventLogRef = useRef([]);
-  const ytPlayerRef = useRef(null);
-  const ytLoadedVideoRef = useRef(null);
-  const ytErrorCountRef = useRef(0);
-  const ytHandlersRef = useRef({});
 
   useEffect(() => { queueRef.current = queue; }, [queue]);
   useEffect(() => { manualRef.current = manualQueue; }, [manualQueue]);
@@ -147,7 +126,7 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
   const savePlayback = useCallback(() => {
     const song = currentRef.current;
     const key = playbackStorageKey();
-    if (!song || !trackId(song)) {
+    if (!getToken() || !song || !trackId(song)) {
       try { localStorage.removeItem(key); } catch { /* ignore */ }
       return;
     }
@@ -235,7 +214,7 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
   // Fetch a fresh stream URL ahead of time so the next song can start from
   // the "ended" event without waiting for a network round trip.
   const prefetchStreamUrl = useCallback((song) => {
-    if (!song || isYouTubeSong(song)) return;
+    if (!song) return;
     const id = trackId(song);
     if (!id) return;
     const cached = prefetchedUrlsRef.current.get(id);
@@ -266,19 +245,6 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
       const audio = audioRef.current;
       if (!audio || !song) return;
       const id = trackId(song);
-      if (isYouTubeSong(song)) {
-        // YouTube plays only in the visible official IFrame player. Never
-        // start it while the page is hidden (no forced background playback).
-        try { audio.pause(); } catch { /* ignore */ }
-        audio.removeAttribute("src");
-        startedSongRef.current = id;
-        pendingSeekRef.current = position == null ? 0 : Math.max(0, Number(position) || 0);
-        completedRef.current = false;
-        const canPlay = Boolean(autoplay) && typeof document !== "undefined" && !document.hidden;
-        wantPlayingRef.current = canPlay;
-        setIsPlaying(canPlay);
-        return;
-      }
       const prefetched = prefetchedUrlsRef.current.get(id);
       const src = (usePrefetch && prefetched?.url) || getSrc(song) || prefetched?.url || "";
       if (!src) {
@@ -287,6 +253,7 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
         audio.removeAttribute("src");
         startedSongRef.current = null;
         setIsPlaying(false);
+        setIsLoading(false);
         return;
       }
       startedSongRef.current = id;
@@ -309,6 +276,7 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
       }
       if (autoplay) {
         setIsPlaying(true);
+        setIsLoading(true);
         const attempt = audio.play();
         if (attempt && typeof attempt.then === "function") {
           attempt
@@ -316,10 +284,12 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
               suppressPauseRef.current = false;
               restoringRef.current = false;
               setIsPlaying(true);
+              setIsLoading(false);
             })
             .catch(() => {
               suppressPauseRef.current = false;
               setIsPlaying(false);
+              setIsLoading(false);
               // Browsers can block autoplay after login. Resume on the first tap or key.
               if (restoringRef.current) {
                 const resume = () => {
@@ -338,6 +308,7 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
       } else {
         suppressPauseRef.current = false;
         setIsPlaying(false);
+        setIsLoading(false);
       }
     },
     []
@@ -355,14 +326,14 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
     try {
       let songs = [];
       const exclude = Array.from(sessionPlayedIdsRef.current);
+      const mood = sessionMoodRef.current || sessionMoodOf(song);
       try {
-        songs = extractList(await getQueueRecommendations(song, 10, exclude));
+        songs = extractList(await getQueueRecommendations({ ...song, mood_tag: mood }, 10, exclude));
       } catch {
         // Fall through to mood recommendations.
       }
       if (!songs.length) {
         try {
-          const mood = String(song.mood_tag || song.mood || "calm").toLowerCase();
           songs = extractList(await getMusicRecommendations(mood, 10));
         } catch {
           // No network: the queue fallback still keeps playback going.
@@ -437,6 +408,7 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
     timeRef.current = 0;
     setCurrentTime(0);
     setDuration(Number(song.duration_seconds ?? song.duration) || 0);
+    setIsLoading(true);
     currentRef.current = song;
     setCurrentSong(song);
     // Start the audio synchronously, even when called from the "ended" event,
@@ -458,6 +430,7 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
   const playTrack = useCallback(
     (song, trackList = null, options = {}) => {
       if (!song) return;
+      void trackList;
       searchQueueRef.current = options.source === "search";
       const current = currentRef.current;
       if (current && trackId(current) === trackId(song)) {
@@ -466,22 +439,7 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
         completedRef.current = false;
         setCurrentTime(0);
         const audio = audioRef.current;
-        if (isYouTubeSong(song)) {
-          const yt = ytPlayerRef.current;
-          if (yt) {
-            try {
-              if (song.video_id && ytLoadedVideoRef.current !== song.video_id) {
-                yt.cueVideoById(song.video_id);
-              }
-              yt.seekTo?.(0, true);
-              if (!document.hidden) {
-                wantPlayingRef.current = true;
-                yt.playVideo?.();
-                setIsPlaying(true);
-              }
-            } catch { /* ignore */ }
-          }
-        } else if (audio) {
+        if (audio) {
           try { audio.currentTime = 0; } catch { /* ignore */ }
           if (getSrc(song)) {
             audio.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
@@ -490,11 +448,11 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
         return;
       }
       flushListen("skip");
-      // After a search play, related songs follow the played song instead of
-      // the other search results.
-      const nextQueue = options.source === "search"
-        ? buildQueue(song, null)
-        : buildQueue(song, trackList);
+      // A chosen song sets the session mood. Rebuild the autofilled queue
+      // around that mood and keep anything the user added manually.
+      sessionMoodRef.current = sessionMoodOf(song);
+      searchQueueRef.current = true;
+      const nextQueue = buildQueue(song, null);
       queueRef.current = nextQueue;
       setQueue(nextQueue);
       beginSong(song, {
@@ -516,6 +474,11 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
       const nextManual = removeFromManualQueue(manualRef.current, song);
       manualRef.current = nextManual;
       setManualQueue(nextManual);
+      sessionMoodRef.current = sessionMoodOf(song);
+      searchQueueRef.current = true;
+      const nextQueue = buildQueue(song, null);
+      queueRef.current = nextQueue;
+      setQueue(nextQueue);
       beginSong(song, { pushHistory: true });
     },
     [beginSong, flushListen]
@@ -668,16 +631,6 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
       completedRef.current = false;
       errorRetriesRef.current = 0;
       setCurrentTime(0);
-      if (isYouTubeSong(song)) {
-        const yt = ytPlayerRef.current;
-        if (yt && typeof yt.seekTo === "function") {
-          try {
-            yt.seekTo(0, true);
-            if (!document.hidden) yt.playVideo();
-          } catch { /* ignore */ }
-        }
-        return;
-      }
       loadAudioForSong(song, { position: 0, autoplay: true, usePrefetch: true });
       return;
     }
@@ -710,7 +663,7 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
   const handleAudioError = useCallback(() => {
     const audio = audioRef.current;
     const song = currentRef.current;
-    if (!audio || !song || isYouTubeSong(song)) return;
+    if (!audio || !song) return;
     const position = Math.max(0, Number(timeRef.current || audio.currentTime || 0) || 0);
     logAudioEvent("error", {
       code: audio.error?.code ?? null,
@@ -757,16 +710,7 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
 
   const previous = useCallback(() => {
     const audio = audioRef.current;
-    const cur = currentRef.current;
-    if (isYouTubeSong(cur)) {
-      if (timeRef.current > 3) {
-        const yt = ytPlayerRef.current;
-        try { yt?.seekTo?.(0, true); } catch { /* ignore */ }
-        timeRef.current = 0;
-        setCurrentTime(0);
-        return;
-      }
-    } else if (audio && audio.currentTime > 3) {
+    if (audio && audio.currentTime > 3) {
       audio.currentTime = 0;
       timeRef.current = 0;
       setCurrentTime(0);
@@ -793,30 +737,11 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
     const audio = audioRef.current;
     const song = currentRef.current;
     if (!audio || !song) return;
-    if (isYouTubeSong(song)) {
-      const yt = ytPlayerRef.current;
-      if (!yt) return;
-      if (isPlaying) {
-        wantPlayingRef.current = false;
-        try { yt.pauseVideo?.(); } catch { /* ignore */ }
-        setIsPlaying(false);
-        const seconds = Math.round(timeRef.current || 0);
-        if (seconds >= 1) logEvent("song_listened", song, { listen_time_seconds: seconds });
-      } else if (!document.hidden) {
-        wantPlayingRef.current = true;
-        try {
-          yt.playVideo?.();
-          setIsPlaying(true);
-        } catch {
-          setIsPlaying(false);
-        }
-      }
-      return;
-    }
     if (isPlaying) {
       wantPlayingRef.current = false;
       audio.pause();
       setIsPlaying(false);
+      setIsLoading(false);
       const seconds = Math.round(timeRef.current || 0);
       if (seconds >= 1) logEvent("song_listened", song, { listen_time_seconds: seconds });
     } else {
@@ -826,11 +751,16 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
         loadAudioForSong(song, { position: timeRef.current || 0, autoplay: true, usePrefetch: true });
         return;
       }
+      setIsLoading(true);
       audio
         .play()
-        .then(() => setIsPlaying(true))
+        .then(() => {
+          setIsPlaying(true);
+          setIsLoading(false);
+        })
         .catch(() => {
           setIsPlaying(false);
+          setIsLoading(false);
           // The stream URL may have expired while paused; refresh and resume.
           errorRetriesRef.current = 0;
           handleAudioError();
@@ -840,28 +770,6 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
 
   const seek = useCallback((seconds) => {
     const audio = audioRef.current;
-    const song = currentRef.current;
-    if (isYouTubeSong(song)) {
-      const yt = ytPlayerRef.current;
-      if (!yt || typeof yt.seekTo !== "function") return;
-      const total = Number(yt.getDuration?.() || durationRef.current || 0);
-      const capped = Math.max(0, Math.min(Number(seconds) || 0, total || Number(seconds) || 0));
-      try {
-        yt.seekTo(capped, true);
-      } catch { /* ignore */ }
-      timeRef.current = capped;
-      setCurrentTime(capped);
-      if ("mediaSession" in navigator && total > 0) {
-        try {
-          navigator.mediaSession.setPositionState({
-            duration: total,
-            playbackRate: 1,
-            position: Math.min(capped, total),
-          });
-        } catch { /* ignore */ }
-      }
-      return;
-    }
     if (!audio) return;
     const capped = Math.min(Math.max(0, Number(seconds) || 0), audio.duration || Number(seconds) || 0);
     try {
@@ -923,192 +831,6 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
     handlersRef.current = { next, previous, seek, handleAudioError };
   }, [next, previous, seek, handleAudioError]);
 
-  // ── YouTube IFrame player (one controller, official API only) ─────────────
-  useEffect(() => {
-    ytHandlersRef.current = {
-      handleEnded,
-      next: (options) => {
-        // Never start YouTube from a hidden page; advance to the next item.
-        next(options).catch(() => {});
-      },
-      logAudioEvent,
-      logEvent,
-    };
-  }, [handleEnded, next, logAudioEvent, logEvent]);
-
-  useEffect(() => {
-    if (!currentSong) return undefined;
-    if (!isYouTubeSong(currentSong)) {
-      const player = ytPlayerRef.current;
-      if (player && typeof player.pauseVideo === "function") {
-        try { player.pauseVideo(); } catch { /* ignore */ }
-      }
-      return undefined;
-    }
-    const videoId = getYouTubeVideoId(currentSong);
-    if (!videoId) {
-      logAudioEvent("error", { source: "youtube", code: "missing_video_id" });
-      const skip = setTimeout(() => {
-        ytHandlersRef.current.next?.({ auto: true });
-      }, 0);
-      return () => clearTimeout(skip);
-    }
-    let cancelled = false;
-    loadYouTubeApi()
-      .then((YT) => {
-        if (cancelled) return;
-        const slot = document.getElementById("yt-dock-slot");
-        let host = document.getElementById("lb-yt-host");
-        if (!host) {
-          host = document.createElement("div");
-          host.id = "lb-yt-host";
-          host.className = "lb-yt-host";
-        }
-        if (slot && host.parentElement !== slot) slot.appendChild(host);
-
-        const shouldPlay = wantPlayingRef.current && !document.hidden;
-        const existing = ytPlayerRef.current;
-        if (existing && ytLoadedVideoRef.current === videoId) {
-          if (shouldPlay && typeof existing.playVideo === "function") {
-            try { existing.playVideo(); } catch { /* ignore */ }
-          }
-          return;
-        }
-        if (existing && ytLoadedVideoRef.current !== videoId) {
-          ytLoadedVideoRef.current = videoId;
-          ytErrorCountRef.current = 0;
-          try {
-            if (shouldPlay) existing.loadVideoById(videoId);
-            else existing.cueVideoById(videoId);
-          } catch { /* ignore */ }
-          if (!shouldPlay) setIsPlaying(false);
-          return;
-        }
-        const player = new YT.Player(host, {
-          videoId,
-          width: "100%",
-          height: "100%",
-          playerVars: {
-            autoplay: shouldPlay ? 1 : 0,
-            controls: 1,
-            playsinline: 1,
-            modestbranding: 1,
-            rel: 0,
-            origin: window.location.origin,
-          },
-          events: {
-            onReady: (event) => {
-              ytPlayerRef.current = event.target;
-              ytLoadedVideoRef.current = videoId;
-              if (wantPlayingRef.current && !document.hidden) {
-                try { event.target.playVideo(); } catch { /* ignore */ }
-              }
-            },
-            onStateChange: (event) => {
-              const state = event.data;
-              const current = currentRef.current;
-              if (!isYouTubeSong(current)) return;
-              if (state === 1) {
-                ytErrorCountRef.current = 0;
-                wantPlayingRef.current = !document.hidden;
-                setIsPlaying(!document.hidden);
-                if (document.hidden) {
-                  try { event.target.pauseVideo(); } catch { /* ignore */ }
-                }
-                ytHandlersRef.current.logAudioEvent?.("playing", { source: "youtube" });
-              } else if (state === 2) {
-                setIsPlaying(false);
-                if (!document.hidden) wantPlayingRef.current = false;
-                ytHandlersRef.current.logAudioEvent?.("pause", { source: "youtube" });
-              } else if (state === 0) {
-                setIsPlaying(false);
-                ytHandlersRef.current.handleEnded?.();
-              } else if (state === 3) {
-                ytHandlersRef.current.logAudioEvent?.("waiting", { source: "youtube" });
-              }
-            },
-            onError: (event) => {
-              ytErrorCountRef.current += 1;
-              ytHandlersRef.current.logAudioEvent?.("error", {
-                source: "youtube",
-                code: event.data,
-                attempt: ytErrorCountRef.current,
-              });
-              // Unavailable or non-embeddable video: skip to the next song.
-              setIsPlaying(false);
-              if (ytErrorCountRef.current <= 5) {
-                ytHandlersRef.current.next?.({ auto: true });
-              }
-            },
-          },
-        });
-        ytPlayerRef.current = player;
-      })
-      .catch(() => {
-        if (cancelled) return;
-        logAudioEvent("error", { source: "youtube", code: "api_load_failed" });
-        setIsPlaying(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentSong, logAudioEvent]);
-
-  // YouTube progress updates (the IFrame is the single source of time).
-  useEffect(() => {
-    if (!isYouTubeSong(currentSong)) return undefined;
-    const timer = setInterval(() => {
-      const player = ytPlayerRef.current;
-      const current = currentRef.current;
-      if (!player || !isYouTubeSong(current)) return;
-      try {
-        const t = Number(player.getCurrentTime?.() || 0);
-        const d = Number(player.getDuration?.() || 0);
-        if (Number.isFinite(t)) {
-          timeRef.current = t;
-          setCurrentTime(t);
-        }
-        if (Number.isFinite(d) && d > 0) {
-          durationRef.current = d;
-          setDuration(d);
-          if ("mediaSession" in navigator) {
-            try {
-              navigator.mediaSession.setPositionState({
-                duration: d,
-                playbackRate: 1,
-                position: Math.min(t, d),
-              });
-            } catch { /* ignore */ }
-          }
-        }
-        const now = Date.now();
-        if (now - lastSavedRef.current >= 5000) {
-          lastSavedRef.current = now;
-          savePlayback();
-        }
-      } catch { /* ignore */ }
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [currentSong, savePlayback]);
-
-  // Pause YouTube when the page is hidden; never force background playback.
-  useEffect(() => {
-    const onVisibility = () => {
-      if (!document.hidden) return;
-      const current = currentRef.current;
-      if (!isYouTubeSong(current)) return;
-      const player = ytPlayerRef.current;
-      if (player && typeof player.pauseVideo === "function") {
-        try { player.pauseVideo(); } catch { /* ignore */ }
-      }
-      wantPlayingRef.current = false;
-      setIsPlaying(false);
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, []);
-
-
   // Restore saved playback once on mount into the persistent audio element.
   useEffect(() => {
     const song = currentRef.current;
@@ -1127,14 +849,7 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
   // persistent <audio> element is never recreated or waited on.
   useEffect(() => {
     if (!currentSong) return;
-    if (isYouTubeSong(currentSong)) {
-      // The YouTube effect owns playback. Just make sure the audio element is idle.
-      const audio = audioRef.current;
-      if (audio && !audio.paused) {
-        audio.pause();
-        audio.removeAttribute("src");
-      }
-    } else if (startedSongRef.current !== trackId(currentSong)) {
+    if (startedSongRef.current !== trackId(currentSong)) {
       // Safety net for any state change that did not go through beginSong.
       loadAudioForSong(currentSong, { position: pendingSeekRef.current, autoplay: true, usePrefetch: true });
     }
@@ -1201,7 +916,7 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
     };
     const resume = () => {
       const song = currentRef.current;
-      if (!song || isYouTubeSong(song)) return;
+      if (!song) return;
       wantPlayingRef.current = true;
       audio.volume = 1;
       audio.muted = false;
@@ -1313,6 +1028,23 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
     if (key) sessionPlayedTitlesRef.current.add(key);
   }, [currentSong]);
 
+  // Stop all audio when the user logs out.
+  useEffect(
+    () => () => {
+      wantPlayingRef.current = false;
+      const audio = audioRef.current;
+      if (audio) {
+        try { audio.pause(); } catch { /* ignore */ }
+        try { audio.removeAttribute("src"); audio.load(); } catch { /* ignore */ }
+      }
+      if ("mediaSession" in navigator) {
+        try { navigator.mediaSession.metadata = null; } catch { /* ignore */ }
+        try { navigator.mediaSession.playbackState = "none"; } catch { /* ignore */ }
+      }
+    },
+    []
+  );
+
   // Persist playback so the next login continues from the same song and second.
   useEffect(() => {
     if (currentSong) savePlayback();
@@ -1364,9 +1096,9 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
 
   // Fetch the next stream URL in advance so "ended" can start it instantly.
   useEffect(() => {
-    if (!currentSong || isYouTubeSong(currentSong)) return;
+    if (!currentSong) return;
     const candidate = pickNextSync(currentSong, { auto: true })?.song;
-    if (!candidate || isYouTubeSong(candidate)) return;
+    if (!candidate) return;
     if (trackId(candidate) === trackId(currentSong)) return;
     prefetchStreamUrl(candidate);
   }, [currentSong, queue, manualQueue, shuffle, repeat, pickNextSync, prefetchStreamUrl]);
@@ -1374,6 +1106,7 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
   const value = {
     currentSong,
     isPlaying,
+    isLoading,
     queue,
     manualQueue,
     history,
@@ -1454,15 +1187,22 @@ export default function PlayerProvider({ children, onTrackPlayed }) {
         onCanPlay={() => {
           const audio = audioRef.current;
           if (audio && wantPlayingRef.current && audio.paused && !audio.ended) {
-            audio.play().then(() => setIsPlaying(true)).catch(() => {});
+            audio.play().then(() => { setIsPlaying(true); setIsLoading(false); }).catch(() => setIsLoading(false));
+          } else {
+            setIsLoading(false);
           }
         }}
+        onPlaying={() => setIsLoading(false)}
+        onWaiting={() => { if (wantPlayingRef.current) setIsLoading(true); }}
+        onStalled={() => { if (wantPlayingRef.current) setIsLoading(true); }}
         onPlay={() => {
           suppressPauseRef.current = false;
           setIsPlaying(true);
+          setIsLoading(false);
         }}
         onPause={() => {
           const audio = audioRef.current;
+          setIsLoading(false);
           if (suppressPauseRef.current || audio?.ended) return;
           setIsPlaying(false);
         }}

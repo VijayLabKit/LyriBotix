@@ -25,7 +25,7 @@ const LIBRARY_PAGES = new Set(["library", "liked", "playlists", "playlist", "art
 const MORE_PAGES = new Set(["chat", "insights", "dna", "analytics", "admin"]);
 
 export default function BottomNav() {
-  const { activePage, navigate, setProfileOpen, currentUser, logout, confirm } = useApp();
+  const { activePage, navigate, setProfileOpen, currentUser, logout } = useApp();
   const [moreOpen, setMoreOpen] = useState(false);
   useOverlayBack(moreOpen, setMoreOpen);
 
@@ -50,13 +50,7 @@ export default function BottomNav() {
   };
   const handleLogout = async () => {
     setMoreOpen(false);
-    const ok = await confirm({
-      title: "Log out?",
-      message: "You will need to sign in again to access your playlists and library.",
-      confirmLabel: "Log out",
-      danger: true,
-    });
-    if (ok) logout();
+    await logout();
   };
 
   return (
